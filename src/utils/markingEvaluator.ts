@@ -313,6 +313,49 @@ export function smartEvaluateDefinition(
   };
 }
 
+const SUPERSCRIPTS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+const plainDigits = (text: string) =>
+  text.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => String(SUPERSCRIPTS.indexOf(c))).replace(/[⁻−–]/g, '-').replace(/⁺/g, '+');
+
+/**
+ * Every number in an answer. Powers of ten may be written 5.03 × 10³, 5.03 x 10^3, 5.03*10^(3) or 5.03e3.
+ */
+export function readNumbers(text: string): number[] {
+  const plain = text
+    // 5,030 is one number
+    .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+    // A typeset minus sign in front of a number, but not a dash between two numbers
+    .replace(/(^|[\s=(≈])[−–](?=[\d.])/g, '$1-')
+    .replace(/(\d)e([−–])(?=\d)/gi, '$1e-')
+    // × 10³
+    .replace(/(\d)\s*[x×✕*·⋅]\s*10\s?([⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/gi, (_, digit: string, power: string) => `${digit}e${plainDigits(power)}`)
+    // × 10^3, × 10^(-3), × 10**3
+    .replace(
+      /(\d)\s*[x×✕*·⋅]\s*10\s*(?:\^|\*\*)\s*[({]?\s*([-+−–]?)\s*(\d+)\s*[)}]?/gi,
+      (_, digit: string, sign: string, power: string) => `${digit}e${plainDigits(sign)}${power}`
+    )
+    // × 10-3, where the superscript was lost in typing or pasting
+    .replace(/(\d)\s*[x×✕*·⋅]\s*10[-−–](\d+)/gi, '$1e-$2');
+
+  return (plain.match(/[-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?/g) ?? []).map(Number);
+}
+
+/** Whether "m s⁻¹" was written with a slash, as m/s. The power has to match: m/s² is not m/s. */
+function hasSlashUnit(answer: string, unit: string): boolean {
+  const above: string[] = [];
+  const below: string[] = [];
+  for (const symbol of unit.split(' ')) {
+    const [name, power] = plainDigits(symbol).split('-');
+    if (power === undefined) above.push(name);
+    else below.push(power === '1' ? name : name + power);
+  }
+  if (below.length === 0) return false;
+  const wanted = `${above.join('')}/${below.join('')}`.toLowerCase();
+  const written = plainDigits(answer).toLowerCase().replace(/[\s^]/g, '');
+  const at = written.indexOf(wanted);
+  return at >= 0 && !/^[\da-z]/.test(written.slice(at + wanted.length));
+}
+
 /**
  * Smartly evaluates a structured question part (written derivation or numerical answer)
  */
@@ -354,30 +397,17 @@ export function smartEvaluateStructuredPart(
   let numericDetails: StructuredPartEvaluation['numericDetails'] | undefined;
 
   if (part.calculatedAnswer) {
-    // Extract numbers from candidate text
-    const numberMatches = userAnswer.match(/[-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?/g);
     const expectedNum = parseFloat(part.calculatedAnswer.value);
-    let bestCandidate: number | undefined;
-    let withinTol = false;
-
-    if (numberMatches) {
-      for (const rawNum of numberMatches) {
-        const val = parseFloat(rawNum);
-        if (!isNaN(val)) {
-          const diff = Math.abs(val - expectedNum) / (Math.abs(expectedNum) || 1);
-          if (diff <= part.calculatedAnswer.tolerance) {
-            withinTol = true;
-            bestCandidate = val;
-            break;
-          }
-        }
-      }
-    }
+    const { tolerance } = part.calculatedAnswer;
+    const bestCandidate = readNumbers(userAnswer).find(
+      (value) => Math.abs(value - expectedNum) / (Math.abs(expectedNum) || 1) <= tolerance
+    );
+    const withinTol = bestCandidate !== undefined;
 
     // Check unit
     const expectedUnit = part.calculatedAnswer.unit.toLowerCase().replace(/[\s⁻¹²³⁴]/g, '');
     const candidateUnitClean = userAnswer.toLowerCase().replace(/[\s⁻¹²³⁴]/g, '');
-    const unitCorrect = candidateUnitClean.includes(expectedUnit) || candidateUnitClean.includes(part.calculatedAnswer.unit.toLowerCase());
+    const unitCorrect = candidateUnitClean.includes(expectedUnit) || candidateUnitClean.includes(part.calculatedAnswer.unit.toLowerCase()) || hasSlashUnit(userAnswer, part.calculatedAnswer.unit);
 
     numericMatched = withinTol;
     numericDetails = {

@@ -352,14 +352,14 @@ export const ANALYSIS_SCENARIOS: AnalysisScenario[] = [
       { index: 6, rawX: 60, rawY: 3.2, uncertY: 0.2, calcX: 60, calcY: 1.163, calcUncertY: 0.063 },
     ],
     bestFitGradient: -0.0202,
-    worstFitGradient: -0.0215,
+    worstFitGradient: -0.0219,
     bestFitIntercept: 2.378,
-    worstFitIntercept: 2.422,
+    worstFitIntercept: 2.416,
     finalTargetConstant: {
       symbol: 'C',
       expression: 'C = -1 / (m × R)',
       bestValue: 6.04e-4, // ~604 μF
-      uncertainty: 0.39e-4,
+      uncertainty: 0.51e-4,
       unit: 'F',
     },
   },

@@ -24,7 +24,7 @@ const percentM = (deltaM / Math.abs(bestFitGradient)) * 100;
 const v0 = Math.exp(bestFitIntercept);
 const v0Worst = Math.exp(worstFitIntercept);
 
-/** Uncertainty to one significant figure, value to the same decimal place: 6.04e-4 ± 0.39e-4 gives (6.0 ± 0.4) × 10⁻⁴. */
+/** Uncertainty to one significant figure, value to the same decimal place: 6.04e-4 ± 0.51e-4 gives (6.0 ± 0.5) × 10⁻⁴. */
 function quote(value: number, uncertainty: number) {
   const power = Math.floor(Math.log10(Math.abs(value)));
   const scaledUncertainty = uncertainty / 10 ** power;

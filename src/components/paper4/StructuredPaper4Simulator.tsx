@@ -123,7 +123,7 @@ const Part: React.FC<{
         />
         {calculated && (
           <p id={`${id}-hint`} className="mt-1 text-sm text-pencil">
-            Type powers of ten as 6.6e-34, or the marking will not read them.
+            You can type a power of ten as 10^-3.
           </p>
         )}
         {needsAnswer && (
