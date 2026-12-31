@@ -1,17 +1,44 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Play, Pause, RotateCcw, Zap, Compass, Info } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { MathTex } from '../MathTex';
-import { drawExaggeratedVector } from '../../utils/canvasVector';
+import { Button, Choice, Note, PlayButton, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
+import {
+  INK,
+  drawGraphPaper,
+  drawLabel,
+  drawVector,
+  prepareCanvas,
+  startsPlaying,
+  useFontsReady,
+  type CanvasView,
+} from '../../utils/canvas';
+
+const W = 800;
+const H = 450;
+
+/** Canvas units per simulation unit. Each one makes a large graph square a round number of units. */
+const ZOOM_STEPS = [250, 100, 50, 25, 10, 5, 2.5, 1, 0.5, 0.25];
+
+/** A field into the page, drawn as an exam paper draws it: a row of crosses. */
+function drawCross({ ctx, k }: CanvasView, x: number, y: number) {
+  const arm = 4 * Math.min(k, 1.5);
+  ctx.beginPath();
+  ctx.moveTo(x - arm, y - arm);
+  ctx.lineTo(x + arm, y + arm);
+  ctx.moveTo(x + arm, y - arm);
+  ctx.lineTo(x - arm, y + arm);
+  ctx.stroke();
+}
 
 export const ChargedParticleFields: React.FC = () => {
   const [mode, setMode] = useState<'velocity_selector' | 'magnetic_circle'>('velocity_selector');
   const [chargeType, setChargeType] = useState<'+' | '-'>('+');
-  const [particleMass, setParticleMass] = useState<number>(1.0); // relative units (e.g. proton = 1, alpha = 4)
+  const [particleMass, setParticleMass] = useState<number>(1.0); // relative units
   const [velocity, setVelocity] = useState<number>(40); // m/s
   const [eField, setEField] = useState<number>(200); // V/m
   const [bField, setBField] = useState<number>(5.0); // T
-  const [vectorScale, setVectorScale] = useState<number>(2.0); // Exaggeration factor
-  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [vectorScale, setVectorScale] = useState<number>(2.0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(startsPlaying);
 
   // Particle state: x, y, vx, vy
   const [pos, setPos] = useState<{ x: number; y: number; vx: number; vy: number }>({
@@ -23,6 +50,8 @@ export const ChargedParticleFields: React.FC = () => {
 
   const trailRef = useRef<{ x: number; y: number }[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const orbitCentreRef = useRef({ x: 372, y: 380 });
+  const fontsReady = useFontsReady();
 
   // Selected velocity for undeflected condition: v_select = E / B
   const vSelected = eField / (bField || 0.001);
@@ -58,8 +87,8 @@ export const ChargedParticleFields: React.FC = () => {
         const q = chargeType === '+' ? 1.0 : -1.0;
         const m = Math.max(0.2, particleMass);
 
-        let ax = 0;
-        let ay = 0;
+        let nextVx = prev.vx;
+        let nextVy = prev.vy;
 
         if (mode === 'velocity_selector') {
           // In velocity selector region: x between 120 and 640
@@ -75,21 +104,20 @@ export const ChargedParticleFields: React.FC = () => {
             const FB_x = q * prev.vy * bField;
             const FB_y = -q * prev.vx * bField;
 
-            ax = (FB_x) / (m * 2);
-            ay = (FE_y + FB_y) / (m * 2);
+            nextVx += (FB_x / (m * 2)) * dt;
+            nextVy += ((FE_y + FB_y) / (m * 2)) * dt;
           }
         } else {
           // Pure magnetic circle region: x in [80, 720], y in [50, 400]
           if (prev.x >= 80 && prev.x <= 720 && prev.y >= 50 && prev.y <= 420) {
-            const FB_x = q * prev.vy * bField;
-            const FB_y = -q * prev.vx * bField;
-            ax = FB_x / m;
-            ay = FB_y / m;
+            // The force is always perpendicular to v, so turn the velocity through
+            // qB/m x dt. Adding a x dt instead would speed the particle up.
+            const turn = ((q * bField) / m) * dt;
+            nextVx = prev.vx * Math.cos(turn) + prev.vy * Math.sin(turn);
+            nextVy = prev.vy * Math.cos(turn) - prev.vx * Math.sin(turn);
           }
         }
 
-        const nextVx = prev.vx + ax * dt;
-        const nextVy = prev.vy + ay * dt;
         const nextX = prev.x + nextVx * dt;
         const nextY = prev.y + nextVy * dt;
 
@@ -112,488 +140,320 @@ export const ChargedParticleFields: React.FC = () => {
     return () => cancelAnimationFrame(animId);
   }, [bField, chargeType, eField, handleReset, isPlaying, mode, particleMass]);
 
+  // Radius in magnetic field: r = mv / (Bq), with q = 1
+  const orbitRadius = (particleMass * velocity) / bField;
+  const zoom = ZOOM_STEPS.find((z) => 2 * orbitRadius * z <= 300) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
+
   // Canvas drawing
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const view = prepareCanvas(canvasRef.current, W, H);
+    if (!view) return;
+    const { ctx, k } = view;
+    const bold = Math.min(k, 1.6);
+    const sign = chargeType === '+' ? 1 : -1;
+    const speed = Math.hypot(pos.vx, pos.vy) || 0.001;
 
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.fillStyle = '#090e1a';
-    ctx.fillRect(0, 0, w, h);
+    drawGraphPaper(ctx, W, H);
+
+    let toCanvas = (p: { x: number; y: number }) => p;
 
     if (mode === 'velocity_selector') {
-      // Draw Crossed Field Plates
-      const plateLeft = 120;
-      const plateRight = 640;
-      const topPlateY = 120;
-      const botPlateY = 330;
+      const left = 120;
+      const right = 640;
+      const top = 120;
+      const bottom = 330;
 
-      // Top positive plate (+V)
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(plateLeft, topPlateY - 14, plateRight - plateLeft, 14);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 11px ui-sans-serif';
-      ctx.fillText('+ + + + + Positive Plate (+V) + + + + +', plateLeft + 140, topPlateY - 4);
+      // Uniform electric field, positive plate to negative plate
+      ctx.globalAlpha = 0.45;
+      for (let x = left + 40; x < right; x += 60) {
+        drawVector(view, { x, y: top + 4 }, { x, y: bottom - 4 }, { color: INK.opposing, width: 1.2 });
+      }
+      ctx.globalAlpha = 1;
 
-      // Bottom negative plate (0V)
-      ctx.fillStyle = '#3b82f6';
-      ctx.fillRect(plateLeft, botPlateY, plateRight - plateLeft, 14);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText('- - - - - Negative Plate (0V) - - - - -', plateLeft + 140, botPlateY + 11);
-
-      // Draw E-field downward arrows
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.25)';
-      ctx.lineWidth = 1;
-      for (let x = plateLeft + 40; x < plateRight; x += 60) {
-        ctx.beginPath();
-        ctx.moveTo(x, topPlateY + 6);
-        ctx.lineTo(x, botPlateY - 6);
-        ctx.stroke();
-        // small arrowhead
-        ctx.beginPath();
-        ctx.moveTo(x, botPlateY - 6);
-        ctx.lineTo(x - 3, botPlateY - 14);
-        ctx.lineTo(x + 3, botPlateY - 14);
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.4)';
-        ctx.fill();
+      ctx.strokeStyle = INK.pencil;
+      ctx.lineWidth = 1.2 * bold;
+      for (let x = left + 10; x < right; x += 60) {
+        for (let y = top + 30; y < bottom; y += 50) drawCross(view, x, y);
       }
 
-      // Draw Magnetic Field symbols (Crosses ⊗ into screen)
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-      ctx.lineWidth = 1.2;
-      for (let x = plateLeft + 30; x < plateRight; x += 50) {
-        for (let y = topPlateY + 30; y < botPlateY; y += 45) {
-          ctx.beginPath();
-          ctx.arc(x, y, 7, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(x - 4, y - 4);
-          ctx.lineTo(x + 4, y + 4);
-          ctx.moveTo(x + 4, y - 4);
-          ctx.lineTo(x - 4, y + 4);
-          ctx.stroke();
-        }
+      // Plates, and the slits that let only a narrow beam in and out
+      ctx.fillStyle = INK.shade;
+      ctx.strokeStyle = INK.ink;
+      ctx.lineWidth = 1.5 * bold;
+      for (const [x, y, w, h] of [
+        [left, top - 12, right - left, 12],
+        [left, bottom, right - left, 12],
+        [left - 10, 40, 10, 170],
+        [left - 10, 240, 10, 170],
+        [right, 40, 10, 170],
+        [right, 240, 10, 170],
+      ]) {
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeRect(x, y, w, h);
       }
+      drawLabel(view, 'positive plate', (left + right) / 2, top - 34, { color: INK.pencil, align: 'center' });
+      drawLabel(view, 'negative plate', (left + right) / 2, bottom + 36, { color: INK.pencil, align: 'center' });
 
-      // Collimator slit barriers
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(plateLeft - 10, 40, 10, 175);
-      ctx.fillRect(plateLeft - 10, 245, 10, 160);
-      ctx.fillRect(plateRight, 40, 10, 175);
-      ctx.fillRect(plateRight, 245, 10, 160);
-
-      // Undeviated reference line
-      ctx.strokeStyle = '#334155';
-      ctx.setLineDash([4, 4]);
+      // The path of a particle that is not deflected
+      ctx.strokeStyle = INK.pencil;
+      ctx.lineWidth = 1 * bold;
+      ctx.setLineDash([6, 6]);
       ctx.beginPath();
-      ctx.moveTo(40, 225);
-      ctx.lineTo(760, 225);
+      ctx.moveTo(30, 225);
+      ctx.lineTo(770, 225);
       ctx.stroke();
       ctx.setLineDash([]);
     } else {
-      // Pure Magnetic Circular Deflection
-      const regLeft = 80;
-      const regRight = 720;
-      const regTop = 50;
-      const regBot = 420;
+      const field = { left: 80, right: 720, top: 50, bottom: 420 };
 
-      // Region border
-      ctx.strokeStyle = '#0284c7';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(regLeft, regTop, regRight - regLeft, regBot - regTop);
+      // Keep the orbit in the middle of the graph paper, at a scale that shows all of it
+      const inField = pos.x >= field.left && pos.x <= field.right && pos.y >= field.top && pos.y <= field.bottom;
+      if (inField) {
+        const r = (particleMass * speed) / bField;
+        orbitCentreRef.current = {
+          x: pos.x + ((sign * pos.vy) / speed) * r,
+          y: pos.y - ((sign * pos.vx) / speed) * r,
+        };
+      }
+      const centre = orbitCentreRef.current;
+      toCanvas = (p) => ({ x: W / 2 + (p.x - centre.x) * zoom, y: H / 2 + (p.y - centre.y) * zoom });
 
-      // Crosses ⊗
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-      ctx.lineWidth = 1.2;
-      for (let x = regLeft + 30; x < regRight; x += 45) {
-        for (let y = regTop + 30; y < regBot; y += 45) {
-          ctx.beginPath();
-          ctx.arc(x, y, 6, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(x - 3.5, y - 3.5);
-          ctx.lineTo(x + 3.5, y + 3.5);
-          ctx.moveTo(x + 3.5, y - 3.5);
-          ctx.lineTo(x - 3.5, y + 3.5);
-          ctx.stroke();
+      const topLeft = toCanvas({ x: field.left, y: field.top });
+      const bottomRight = toCanvas({ x: field.right, y: field.bottom });
+      ctx.strokeStyle = INK.pencil;
+      ctx.lineWidth = 1.2 * bold;
+      for (let x = 25; x < W; x += 50) {
+        for (let y = 25; y < H; y += 50) {
+          if (x > topLeft.x && x < bottomRight.x && y > topLeft.y && y < bottomRight.y) drawCross(view, x, y);
         }
+      }
+      ctx.strokeStyle = INK.ink;
+      ctx.setLineDash([8, 5]);
+      ctx.strokeRect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+      ctx.setLineDash([]);
+      if (bottomRight.y < H - 60) {
+        drawLabel(view, 'edge of field', W - 20, bottomRight.y + 24, { color: INK.pencil, align: 'right' });
       }
     }
 
-    // Draw Trajectory Trail
+    // Path so far
     if (trailRef.current.length > 1) {
-      ctx.strokeStyle = chargeType === '+' ? '#38bdf8' : '#f43f5e';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = INK.velocity;
+      ctx.lineWidth = 2 * bold;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      trailRef.current.forEach((pt, i) => {
-        if (i === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
+      trailRef.current.forEach((point, i) => {
+        const p = toCanvas(point);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
       });
       ctx.stroke();
     }
 
-    // Draw Charged Particle
-    ctx.save();
-    ctx.shadowColor = chargeType === '+' ? '#38bdf8' : '#f43f5e';
-    ctx.shadowBlur = 12;
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, 8, 0, Math.PI * 2);
-    ctx.fillStyle = chargeType === '+' ? '#0284c7' : '#e11d48';
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    const at = toCanvas(pos);
+    const along = { x: pos.vx / speed, y: pos.vy / speed };
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 12px ui-sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(chargeType, pos.x, pos.y);
-    ctx.restore();
-
-    // ==============================================================
-    // DRAW EXAGGERATED GLOWING VECTORS AT CURRENT PARTICLE POSITION
-    // ==============================================================
-    const qVal = chargeType === '+' ? 1.0 : -1.0;
-    const vMag = Math.hypot(pos.vx, pos.vy) || 0.001;
-    const vUnitX = pos.vx / vMag;
-    const vUnitY = pos.vy / vMag;
-
-    // 1. Velocity Vector v (Thick Cyan Glowing Arrow)
-    const vArrowLen = Math.min(100, Math.max(35, vMag * 1.4 * vectorScale));
-    drawExaggeratedVector(
-      ctx,
-      pos.x,
-      pos.y,
-      pos.x + vUnitX * vArrowLen,
-      pos.y + vUnitY * vArrowLen,
-      {
-        color: '#06b6d4',
-        lineWidth: 4,
-        headLength: 15,
-        label: `v = ${vMag.toFixed(0)} m/s`,
-        glow: true,
-      }
-    );
-
-    // Forces in velocity selector
     if (mode === 'velocity_selector') {
       if (pos.x >= 120 && pos.x <= 640) {
-        // Electric Force FE = qE (downward for +q, upward for -q)
-        const feMag = Math.abs(eField) * 0.3 * vectorScale;
-        const feEndY = pos.y + (qVal > 0 ? feMag : -feMag);
-        drawExaggeratedVector(
-          ctx,
-          pos.x,
-          pos.y,
-          pos.x,
-          feEndY,
-          {
-            color: '#f43f5e',
-            lineWidth: 4,
-            headLength: 14,
-            label: `FE = qE`,
-            labelOffset: { x: 10, y: qVal > 0 ? 10 : -10 },
-            glow: true,
-          }
-        );
-
-        // Magnetic Force FB = q(v x B) (upward for +q with vx>0)
-        const fbMag = Math.abs(pos.vx * bField) * 0.3 * vectorScale;
-        const fbEndY = pos.y - (qVal > 0 ? fbMag : -fbMag);
-        drawExaggeratedVector(
-          ctx,
-          pos.x,
-          pos.y,
-          pos.x,
-          fbEndY,
-          {
-            color: '#10b981',
-            lineWidth: 4,
-            headLength: 14,
-            label: `FB = qvB`,
-            labelOffset: { x: 10, y: qVal > 0 ? -10 : 10 },
-            glow: true,
-          }
-        );
+        // Both forces share one scale, so equal arrows mean equal forces
+        const electric = eField;
+        const magnetic = Math.abs(pos.vx * bField);
+        const perUnit = Math.min(0.12 * vectorScale, (26 * vectorScale) / Math.max(electric, magnetic));
+        drawVector(view, at, { x: at.x, y: at.y + sign * electric * perUnit }, {
+          color: INK.opposing,
+          label: 'electric force',
+          labelOffset: { x: 0, y: sign * 14 * bold },
+          labelAlign: 'center',
+        });
+        drawVector(view, at, { x: at.x, y: at.y - sign * magnetic * perUnit }, {
+          color: INK.resultant,
+          label: 'magnetic force',
+          labelOffset: { x: 0, y: sign * -14 * bold },
+          labelAlign: 'center',
+        });
       }
     } else {
-      // Pure Magnetic Field: Magnetic Force is perpendicular to v (towards circle centre)
-      // FB = q(v x B)
-      const fbX = qVal * pos.vy * bField;
-      const fbY = -qVal * pos.vx * bField;
-      const fbMag = Math.hypot(fbX, fbY) || 0.001;
-      const fbUnitX = fbX / fbMag;
-      const fbUnitY = fbY / fbMag;
-
-      const fbArrowLen = Math.min(100, Math.max(35, fbMag * 0.4 * vectorScale));
-      drawExaggeratedVector(
-        ctx,
-        pos.x,
-        pos.y,
-        pos.x + fbUnitX * fbArrowLen,
-        pos.y + fbUnitY * fbArrowLen,
-        {
-          color: '#10b981',
-          lineWidth: 4.5,
-          headLength: 16,
-          label: `FB (Centripetal)`,
-          glow: true,
-        }
-      );
+      const force = Math.min(130, Math.max(28, speed * bField * 0.15 * vectorScale));
+      const inward = { x: sign * along.y, y: -sign * along.x };
+      const gap = 12 * bold;
+      drawVector(view, at, { x: at.x + inward.x * force, y: at.y + inward.y * force }, {
+        color: INK.resultant,
+        label: 'F',
+        labelOffset: { x: inward.x * gap, y: inward.y * gap },
+        labelAlign: 'center',
+      });
     }
-  }, [bField, chargeType, eField, mode, pos, vectorScale]);
 
-  // Radius in magnetic field: r = mv / (Bq)
-  const theoreticalRadius = ((particleMass * velocity) / (bField * 1.0)).toFixed(1);
+    const vLength = Math.min(130, Math.max(24, speed * 0.6 * vectorScale));
+    drawVector(view, at, { x: at.x + along.x * vLength, y: at.y + along.y * vLength }, {
+      color: INK.velocity,
+      label: 'v',
+      labelOffset: { x: along.x * 14 * bold, y: along.y * 14 * bold },
+      labelAlign: 'center',
+    });
+
+    // The particle, with its sign
+    const r = 8 * bold;
+    ctx.fillStyle = sign > 0 ? INK.positive : INK.negative;
+    ctx.beginPath();
+    ctx.arc(at.x, at.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK.paper;
+    ctx.lineWidth = 1.8 * bold;
+    ctx.beginPath();
+    ctx.moveTo(at.x - r * 0.55, at.y);
+    ctx.lineTo(at.x + r * 0.55, at.y);
+    if (sign > 0) {
+      ctx.moveTo(at.x, at.y - r * 0.55);
+      ctx.lineTo(at.x, at.y + r * 0.55);
+    }
+    ctx.stroke();
+
+    if (mode === 'magnetic_circle') {
+      drawLabel(view, `large square = ${50 / zoom} units`, 20, H - 28, { color: INK.pencil });
+    }
+  }, [bField, chargeType, eField, fontsReady, mode, particleMass, pos, vectorScale, zoom]);
+
+  const isSelector = mode === 'velocity_selector';
+  const balanced = Math.abs(velocity - vSelected) < 2;
+  const result = balanced
+    ? 'Balanced: goes straight through'
+    : `Deflected: ${vSelected > velocity ? 'electric' : 'magnetic'} force is larger`;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Zone 1: Interactive Canvas Stage (65%) */}
-      <div className="lg:col-span-8 flex flex-col gap-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 bg-slate-900">
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-semibold text-white">
-                {mode === 'velocity_selector' ? 'Crossed E & B Velocity Selector' : 'Circular Deflection in B-Field'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Lorentz Force: <MathTex math="\vec{F} = q(\vec{E} + \vec{v}\times\vec{B})" /></span>
-            </div>
-
-            {/* Mode Switcher */}
-            <div className="flex items-center gap-1 p-1 bg-slate-950 rounded-lg border border-slate-800">
-              <button
-                onClick={() => setMode('velocity_selector')}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
-                  mode === 'velocity_selector'
-                    ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Velocity Selector
-              </button>
-              <button
-                onClick={() => setMode('magnetic_circle')}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
-                  mode === 'magnetic_circle'
-                    ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Circular Path (r = mv/Bq)
-              </button>
-            </div>
-          </div>
-
-          <div className="relative w-full aspect-[16/9] max-h-[440px] bg-slate-950">
-            <canvas ref={canvasRef} width={800} height={450} className="w-full h-full block" />
-          </div>
-
-          {/* Telemetry Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-900/80 border-t border-slate-800 text-xs">
-            <div>
-              <div className="text-slate-400">Particle Speed (v)</div>
-              <div className="font-mono text-sm text-cyan-400 tabular-nums">{velocity} m/s</div>
-            </div>
-            {mode === 'velocity_selector' ? (
-              <>
-                <div>
-                  <div className="text-slate-400">Selector Velocity (v = E/B)</div>
-                  <div className="font-mono text-sm text-amber-400 tabular-nums">
-                    {vSelected.toFixed(1)} m/s
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-400">Undeviated Condition</div>
-                  <div className={`font-mono text-xs font-semibold ${Math.abs(velocity - vSelected) < 2 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {Math.abs(velocity - vSelected) < 2 ? '● BALANCED (FE = FB)' : '▲ DEVIATED (FE ≠ FB)'}
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div>
-                <div className="text-slate-400">Orbit Radius (r = mv/Bq)</div>
-                <div className="font-mono text-sm text-emerald-400 tabular-nums">
-                  {theoreticalRadius} m
-                </div>
-              </div>
-            )}
-            <div>
-              <div className="text-slate-400">Vector Exaggeration</div>
-              <div className="font-mono text-sm text-purple-400 tabular-nums">{vectorScale}x Boost</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Transport Controls */}
-        <div className="flex items-center justify-between p-3 rounded-lg border border-slate-800 bg-slate-900/60">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIsPlaying(!isPlaying)}
-              className="flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-            >
-              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>{isPlaying ? 'Pause' : 'Resume'}</span>
-            </button>
-            <button
-              onClick={handleReset}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-lg transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Fire Particle</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-400">Charge:</span>
-            <button
-              onClick={() => setChargeType('+')}
-              className={`px-2.5 py-1 rounded font-bold transition-colors ${
-                chargeType === '+' ? 'bg-cyan-950 text-cyan-300 border border-cyan-800' : 'text-slate-400'
-              }`}
-            >
-              +q (Proton)
-            </button>
-            <button
-              onClick={() => setChargeType('-')}
-              className={`px-2.5 py-1 rounded font-bold transition-colors ${
-                chargeType === '-' ? 'bg-rose-950 text-rose-300 border border-rose-800' : 'text-slate-400'
-              }`}
-            >
-              -q (Electron)
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Zone 2: Controls Deck (35%) */}
-      <div className="lg:col-span-4 flex flex-col gap-4 text-xs">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-white tracking-tight">Field & Vector Controls</h3>
-
-          {/* Vector Exaggeration Slider */}
-          <div className="space-y-1.5 p-3 rounded-lg bg-slate-950 border border-slate-800">
-            <div className="flex justify-between">
-              <span className="text-purple-300 font-medium">Vector Line Exaggeration Boost:</span>
-              <span className="font-mono text-purple-400 font-bold">{vectorScale.toFixed(1)}x</span>
-            </div>
-            <input
-              type="range"
-              min="1.0"
-              max="4.0"
-              step="0.5"
-              value={vectorScale}
-              onChange={(e) => setVectorScale(Number(e.target.value))}
-              className="w-full accent-purple-500 cursor-pointer"
+    <SimLayout
+      title={isSelector ? 'Velocity selector' : 'Circular path in a magnetic field'}
+      intro={
+        isSelector
+          ? 'Change the speed, B or E, and find the combination that lets the particle through undeflected.'
+          : 'Raise B to tighten the path, then raise the speed or the mass to widen it.'
+      }
+      stage={
+        <SimCanvas
+          ref={canvasRef}
+          width={W}
+          height={H}
+          label={
+            isSelector
+              ? `A ${chargeType === '+' ? 'positive' : 'negative'} particle enters crossed electric and magnetic fields between two plates. ${result}.`
+              : `A ${chargeType === '+' ? 'positive' : 'negative'} particle curves in a magnetic field directed into the page. The force points to the centre of its path.`
+          }
+        />
+      }
+      actions={
+        <>
+          <PlayButton playing={isPlaying} onChange={setIsPlaying} />
+          <Button onClick={handleReset}>
+            <RotateCcw aria-hidden="true" className="size-4" />
+            Fire again
+          </Button>
+        </>
+      }
+      readouts={
+        <Readouts
+          items={
+            isSelector
+              ? [
+                  { label: 'Speed on entry', value: `${velocity} m s⁻¹`, swatch: INK.velocity },
+                  { label: 'Speed that passes, E/B', value: `${vSelected.toFixed(1)} m s⁻¹` },
+                  { label: 'Result', value: result },
+                ]
+              : [
+                  { label: 'Launch speed', value: `${velocity} m s⁻¹`, swatch: INK.velocity },
+                  { label: 'Radius, mv/Bq', value: `${orbitRadius.toFixed(1)} units` },
+                  { label: 'Magnetic force', value: 'Towards the centre', swatch: INK.resultant },
+                ]
+          }
+        />
+      }
+      controls={
+        <>
+          <Choice
+            label="Experiment"
+            options={[
+              { value: 'velocity_selector', label: 'Velocity selector' },
+              { value: 'magnetic_circle', label: 'Circular path' },
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+          <Choice
+            label="Charge"
+            options={[
+              { value: '+', label: 'Positive' },
+              { value: '-', label: 'Negative' },
+            ]}
+            value={chargeType}
+            onChange={setChargeType}
+          />
+          <Slider
+            label="Speed, v"
+            display={`${velocity} m s⁻¹`}
+            value={velocity}
+            min={10}
+            max={80}
+            step={2}
+            onChange={setVelocity}
+          />
+          <Slider
+            label="Magnetic flux density, B"
+            display={`${bField.toFixed(1)} T`}
+            value={bField}
+            min={1}
+            max={10}
+            step={0.5}
+            onChange={setBField}
+          />
+          {isSelector && (
+            <Slider
+              label="Electric field strength, E"
+              display={`${eField} V m⁻¹`}
+              value={eField}
+              min={50}
+              max={500}
+              step={25}
+              onChange={setEField}
             />
-            <p className="text-[11px] text-slate-400">
-              Magnifies glowing arrow shafts for velocity, electric force, and magnetic force.
-            </p>
-          </div>
-
-          {/* Velocity */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-slate-300">Initial Velocity (v):</span>
-              <span className="font-mono text-cyan-400">{velocity} m/s</span>
-            </div>
-            <input
-              type="range"
-              min="10"
-              max="80"
-              step="2"
-              value={velocity}
-              onChange={(e) => setVelocity(Number(e.target.value))}
-              className="w-full accent-cyan-500 cursor-pointer"
-            />
-          </div>
-
-          {/* Magnetic Field */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-slate-300">Magnetic Flux Density (B):</span>
-              <span className="font-mono text-emerald-400">{bField.toFixed(1)} T</span>
-            </div>
-            <input
-              type="range"
-              min="1.0"
-              max="10.0"
-              step="0.5"
-              value={bField}
-              onChange={(e) => setBField(Number(e.target.value))}
-              className="w-full accent-emerald-500 cursor-pointer"
-            />
-          </div>
-
-          {/* Electric Field (for velocity selector) */}
-          {mode === 'velocity_selector' && (
-            <div className="space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-300">Electric Field Strength (E):</span>
-                <span className="font-mono text-rose-400">{eField} V/m</span>
-              </div>
-              <input
-                type="range"
-                min="50"
-                max="500"
-                step="25"
-                value={eField}
-                onChange={(e) => setEField(Number(e.target.value))}
-                className="w-full accent-rose-500 cursor-pointer"
-              />
-            </div>
           )}
-
-          {/* Particle Mass */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-slate-300">Particle Relative Mass (m):</span>
-              <span className="font-mono text-slate-200">{particleMass.toFixed(1)} u</span>
-            </div>
-            <input
-              type="range"
-              min="0.5"
-              max="4.0"
-              step="0.5"
-              value={particleMass}
-              onChange={(e) => setParticleMass(Number(e.target.value))}
-              className="w-full accent-slate-400 cursor-pointer"
-            />
-          </div>
-        </div>
-
-        {/* Cambridge Mark Scheme Theory */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3 leading-relaxed">
-          <div className="flex items-center gap-1.5 text-cyan-400 font-semibold">
-            <Info className="w-4 h-4" />
-            <span>CIE 9702 Syllabus Derivations</span>
-          </div>
-
-          <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-1.5">
-            <span className="text-slate-400">Velocity Selector Equilibrium:</span>
-            <div className="text-amber-300 font-mono">
-              <MathTex block math="qE = qvB \implies v = \frac{E}{B}" />
-            </div>
-            <p className="text-[11px] text-slate-400">
-              Independent of mass and charge! Only particles with exact speed <MathTex math="v = E/B" /> pass straight through.
+          <Slider
+            label="Mass, m"
+            display={`${particleMass.toFixed(1)} units`}
+            value={particleMass}
+            min={0.5}
+            max={4}
+            step={0.5}
+            onChange={setParticleMass}
+            hint={isSelector ? undefined : 'Mass, charge and radius are in scaled units: compare them, do not quote them.'}
+          />
+          <Slider
+            label="Arrow length"
+            display={`× ${vectorScale.toFixed(1)}`}
+            value={vectorScale}
+            min={1}
+            max={4}
+            step={0.5}
+            onChange={setVectorScale}
+          />
+        </>
+      }
+      notes={
+        <>
+          <Note title="Velocity selector">
+            <MathTex block math="qE = Bqv \implies v = \frac{E}{B}" />
+            <p className="text-pencil">
+              The charge cancels and the mass never appears, so only the speed decides which particles pass straight
+              through.
             </p>
-          </div>
-
-          <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-1.5">
-            <span className="text-slate-400">Circular Orbit in Magnetic Field:</span>
-            <div className="text-emerald-300 font-mono">
-              <MathTex block math="F_B = \frac{mv^2}{r} \implies r = \frac{mv}{Bq}" />
-            </div>
-            <p className="text-[11px] text-slate-400">
-              The magnetic force <MathTex math="q(\vec{v} \times \vec{B})" /> acts at 90° to velocity, doing NO work and causing centripetal acceleration.
+          </Note>
+          <Note title="Circular path">
+            <MathTex block math="Bqv = \frac{mv^2}{r} \implies r = \frac{mv}{Bq}" />
+            <p className="text-pencil">
+              The magnetic force is always at right angles to the velocity, so it does no work and the speed stays
+              constant.
             </p>
-          </div>
-        </div>
-      </div>
-    </div>
+          </Note>
+        </>
+      }
+    />
   );
 };

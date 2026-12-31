@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 
 /** Canvas colours, matching the tokens in index.css. The same quantity keeps the same colour in every simulation. */
 export const INK = {
@@ -173,6 +173,16 @@ export function useFontsReady(): boolean {
     };
   }, []);
   return ready;
+}
+
+/** Changes when the window is resized. Use it as an effect dependency so a paused canvas redraws at the new size. */
+export function useResizeCount(): number {
+  const [count, bump] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    window.addEventListener('resize', bump);
+    return () => window.removeEventListener('resize', bump);
+  }, []);
+  return count;
 }
 
 /** Simulations start running, except for people who asked their system for less motion. */

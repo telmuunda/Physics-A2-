@@ -1,19 +1,33 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Play, Pause, RotateCcw, FastForward, Info, Layers, Compass } from 'lucide-react';
+import {
+  INK,
+  drawGraphPaper,
+  drawLabel,
+  drawVector,
+  prepareCanvas,
+  useFontsReady, useResizeCount,
+} from '../../utils/canvas';
 import { MathTex } from '../MathTex';
-import { drawExaggeratedVector } from '../../utils/canvasVector';
+import { Button, Check, Choice, Note, PlayButton, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
 
-interface PlanetGravity {
-  name: string;
-  g: number;
-}
+const W = 800;
+const H = 450;
+const PAD = { left: 80, right: 30, top: 30, bottom: 52 };
 
-const GRAVITY_PRESETS: PlanetGravity[] = [
-  { name: 'Earth (9.81 m/s²)', g: 9.81 },
-  { name: 'Moon (1.62 m/s²)', g: 1.62 },
-  { name: 'Mars (3.72 m/s²)', g: 3.72 },
-  { name: 'Jupiter (24.79 m/s²)', g: 24.79 },
+const GRAVITY_PRESETS = [
+  { value: 9.81, label: 'Earth' },
+  { value: 1.62, label: 'Moon' },
+  { value: 3.72, label: 'Mars' },
+  { value: 24.79, label: 'Jupiter' },
 ];
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+/** Smallest of 1, 2, 5, 10, 20, 50... that is at least `min`. */
+function niceStep(min: number) {
+  const power = Math.pow(10, Math.floor(Math.log10(min)));
+  return ([1, 2, 5, 10].find((m) => m * power >= min) ?? 10) * power;
+}
 
 export const ProjectileMotion: React.FC = () => {
   const [velocity, setVelocity] = useState<number>(30); // m/s
@@ -22,9 +36,11 @@ export const ProjectileMotion: React.FC = () => {
   const [gravity, setGravity] = useState<number>(9.81);
   const [airDrag, setAirDrag] = useState<number>(0); // drag coefficient
   const [showVectors, setShowVectors] = useState<boolean>(true);
-  const [vectorScale, setVectorScale] = useState<number>(2.5); // vector exaggeration boost
+  const [vectorScale, setVectorScale] = useState<number>(2.5);
   const [showTrail, setShowTrail] = useState<boolean>(true);
   const [simSpeed, setSimSpeed] = useState<number>(1); // 0.25x, 0.5x, 1x
+  const resized = useResizeCount();
+  const fontsReady = useFontsReady();
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [simTime, setSimTime] = useState<number>(0);
@@ -140,475 +156,268 @@ export const ProjectileMotion: React.FC = () => {
 
   // Canvas drawing
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const view = prepareCanvas(canvasRef.current, W, H);
+    if (!view) return;
+    const { ctx, k } = view;
 
-    const width = canvas.width;
-    const heightPx = canvas.height;
-
-    // Determine scale dynamically so the full trajectory fits comfortably
+    // Scale so the full trajectory fits
     const expectedMaxX = Math.max(80, totalRange * 1.25, currentPos.x * 1.15);
     const expectedMaxY = Math.max(30, maxApexHeight * 1.35, currentPos.y * 1.2);
+    const scale = Math.min((W - PAD.left - PAD.right) / expectedMaxX, (H - PAD.top - PAD.bottom) / expectedMaxY);
+    const origin = { x: PAD.left, y: H - PAD.bottom };
+    const at = (x: number, y: number) => ({ x: origin.x + x * scale, y: origin.y - y * scale });
 
-    const paddingLeft = 50;
-    const paddingBottom = 40;
-    const paddingTop = 30;
-    const paddingRight = 30;
+    // Graph paper with its heavy lines on round numbers of metres, counted from the launch point
+    const step = niceStep(64 / scale);
+    const square = step * scale;
+    const shift = { x: (origin.x % square) - square, y: (origin.y % square) - square };
+    ctx.save();
+    ctx.translate(shift.x, shift.y);
+    drawGraphPaper(ctx, W - shift.x, H - shift.y, square / 5);
+    ctx.restore();
 
-    const plotW = width - paddingLeft - paddingRight;
-    const plotH = heightPx - paddingBottom - paddingTop;
-
-    const scaleX = plotW / expectedMaxX;
-    const scaleY = plotH / expectedMaxY;
-    const scale = Math.min(scaleX, scaleY);
-
-    const toCanvasX = (worldX: number) => paddingLeft + worldX * scale;
-    const toCanvasY = (worldY: number) => heightPx - paddingBottom - worldY * scale;
-
-    // Clear background
-    ctx.fillStyle = '#090e1a';
-    ctx.fillRect(0, 0, width, heightPx);
-
-    // Draw Grid Lines
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-
-    // Horizontal grid lines
-    const yStep = Math.max(5, Math.pow(10, Math.floor(Math.log10(expectedMaxY))) / 2);
-    for (let gy = 0; gy <= expectedMaxY; gy += yStep) {
-      const cy = toCanvasY(gy);
-      ctx.moveTo(paddingLeft, cy);
-      ctx.lineTo(width - paddingRight, cy);
-    }
-
-    // Vertical grid lines
-    const xStep = Math.max(10, Math.pow(10, Math.floor(Math.log10(expectedMaxX))) / 2);
-    for (let gx = 0; gx <= expectedMaxX; gx += xStep) {
-      const cx = toCanvasX(gx);
-      ctx.moveTo(cx, paddingTop);
-      ctx.lineTo(cx, heightPx - paddingBottom);
-    }
-    ctx.stroke();
-
-    // Axes labels
-    ctx.fillStyle = '#64748b';
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'right';
-    for (let gy = 0; gy <= expectedMaxY; gy += yStep) {
-      ctx.fillText(`${gy}m`, paddingLeft - 8, toCanvasY(gy) + 4);
-    }
-    ctx.textAlign = 'center';
-    for (let gx = 0; gx <= expectedMaxX; gx += xStep) {
-      ctx.fillText(`${gx}m`, toCanvasX(gx), heightPx - paddingBottom + 18);
-    }
-
-    // Ground Baseline
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(paddingLeft, toCanvasY(0));
-    ctx.lineTo(width - paddingRight, toCanvasY(0));
-    ctx.stroke();
-
-    // Theoretical Vacuum Trajectory Curve (dotted)
-    ctx.strokeStyle = '#0284c7';
-    ctx.setLineDash([4, 4]);
+    // Axes
+    ctx.strokeStyle = INK.ink;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    const steps = 100;
-    for (let i = 0; i <= steps; i++) {
-      const t = (i / steps) * totalFlightTime;
-      const x = v0x * t;
-      const y = height + v0y * t - 0.5 * gravity * t * t;
-      if (y < 0) break;
-      const cx = toCanvasX(x);
-      const cy = toCanvasY(y);
-      if (i === 0) ctx.moveTo(cx, cy);
-      else ctx.lineTo(cx, cy);
+    ctx.moveTo(origin.x, 0);
+    ctx.lineTo(origin.x, origin.y);
+    ctx.lineTo(W, origin.y);
+    ctx.stroke();
+    const every = Math.max(1, Math.ceil((44 * k) / square)); // fewer numbers on small screens
+    drawLabel(view, '0', origin.x - 7, origin.y + 9 + 8 * k, { align: 'right', size: 12, weight: 400 });
+    for (let i = every; origin.x + i * square < W - 34 * k; i += every) {
+      drawLabel(view, `${i * step}`, origin.x + i * square, origin.y + 9 + 8 * k, { align: 'center', size: 12, weight: 400 });
+    }
+    for (let i = every; origin.y - i * square > 24 * k; i += every) {
+      drawLabel(view, `${i * step}`, origin.x - 7, origin.y - i * square, { align: 'right', size: 12, weight: 400 });
+    }
+    drawLabel(view, 'x / m', W - 8, origin.y + 9 + 8 * k, { align: 'right', size: 12 });
+    drawLabel(view, 'y / m', origin.x + 8, 10 * k, { size: 12 });
+
+    // Path without drag
+    ctx.strokeStyle = INK.pencil;
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i <= 100; i++) {
+      const t = (i / 100) * totalFlightTime;
+      const p = at(v0x * t, height + v0y * t - 0.5 * gravity * t * t);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
     }
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Actual Simulated Trail
+    // Path so far
     if (showTrail && trajectoryPointsRef.current.length > 1) {
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = INK.velocity;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       trajectoryPointsRef.current.forEach((pt, index) => {
-        const cx = toCanvasX(pt.x);
-        const cy = toCanvasY(pt.y);
-        if (index === 0) ctx.moveTo(cx, cy);
-        else ctx.lineTo(cx, cy);
+        const p = at(pt.x, pt.y);
+        if (index === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
       });
       ctx.stroke();
     }
 
-    // Launch Cannon / Platform
-    const cannonBaseX = toCanvasX(0);
-    const cannonBaseY = toCanvasY(height);
-    ctx.save();
-    ctx.translate(cannonBaseX, cannonBaseY);
-    ctx.rotate(-rad);
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(0, -6, 28, 12);
-    ctx.restore();
-
-    // Cannon pivot circle
-    ctx.beginPath();
-    ctx.arc(cannonBaseX, cannonBaseY, 7, 0, Math.PI * 2);
-    ctx.fillStyle = '#0284c7';
-    ctx.fill();
-
-    // Current Projectile Position
-    const curX = toCanvasX(currentPos.x);
-    const curY = toCanvasY(currentPos.y);
-
-    ctx.beginPath();
-    ctx.arc(curX, curY, 6, 0, Math.PI * 2);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Velocity & Gravity Vectors (Exaggerated & Glowing)
-    if (showVectors && (currentPos.vx !== 0 || currentPos.vy !== 0)) {
-      const vMag = Math.hypot(currentPos.vx, currentPos.vy);
-      const vScale = 1.6 * vectorScale;
-
-      // 1. Resultant Velocity Vector v (Neon Amber glowing arrow)
-      const endVx = curX + currentPos.vx * vScale;
-      const endVy = curY - currentPos.vy * vScale;
-      drawExaggeratedVector(ctx, curX, curY, endVx, endVy, {
-        color: '#f59e0b',
-        lineWidth: 4.5,
-        headLength: 16,
-        label: `v = ${vMag.toFixed(1)} m/s`,
-        glow: true,
-      });
-
-      // 2. Horizontal component vx (Cyan dashed arrow)
-      drawExaggeratedVector(ctx, curX, curY, endVx, curY, {
-        color: '#06b6d4',
-        lineWidth: 3.5,
-        headLength: 14,
-        label: `vx = ${Math.abs(currentPos.vx).toFixed(1)}`,
-        dashed: true,
-        glow: true,
-      });
-
-      // 3. Vertical component vy (Emerald dashed arrow)
-      drawExaggeratedVector(ctx, endVx, curY, endVx, endVy, {
-        color: '#10b981',
-        lineWidth: 3.5,
-        headLength: 14,
-        label: `vy = ${currentPos.vy.toFixed(1)}`,
-        dashed: true,
-        glow: true,
-      });
-
-      // 4. Downward Gravity Acceleration vector g (Rose red arrow)
-      const gArrowLen = Math.min(70, gravity * 3.5 * vectorScale);
-      drawExaggeratedVector(ctx, curX, curY, curX, curY + gArrowLen, {
-        color: '#f43f5e',
-        lineWidth: 3.5,
-        headLength: 13,
-        label: `g = ${gravity.toFixed(2)} m/s²`,
-        labelOffset: { x: 8, y: 12 },
-        glow: true,
-      });
+    // Launcher, on a ledge if it starts above the ground
+    const launch = at(0, height);
+    if (height > 0) {
+      ctx.fillStyle = INK.shade;
+      ctx.strokeStyle = INK.ink;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.rect(launch.x - 24, launch.y, 24, origin.y - launch.y);
+      ctx.fill();
+      ctx.stroke();
     }
 
-    // Apex marker indicator
-    const apexCanvasX = toCanvasX(v0x * timeToApex);
-    const apexCanvasY = toCanvasY(maxApexHeight);
-    ctx.fillStyle = '#06b6d4';
+    // Projectile
+    const ball = at(currentPos.x, currentPos.y);
+    if (showVectors && (currentPos.vx !== 0 || currentPos.vy !== 0)) {
+      const perSpeed = vectorScale;
+      const tip = { x: ball.x + currentPos.vx * perSpeed, y: ball.y - currentPos.vy * perSpeed };
+      const corner = { x: tip.x, y: ball.y };
+      const gTip = { x: ball.x, y: ball.y + Math.min(34, gravity * 1.4 * vectorScale) };
+      const across = Math.abs(tip.x - ball.x);
+      const up = Math.abs(tip.y - ball.y);
+
+      drawVector(view, ball, gTip, { color: INK.weight });
+      if (across > 6 && up > 6) {
+        drawVector(view, ball, corner, { color: INK.velocity, dashed: true, width: 1.5 });
+        drawVector(view, corner, tip, { color: INK.velocity, dashed: true, width: 1.5 });
+      }
+      drawVector(view, ball, tip, { color: INK.velocity });
+
+      const label = (text: string, x: number, y: number, color: string) =>
+        drawLabel(view, text, clamp(x, 10 * k, W - 10 * k), clamp(y, 10 * k, H - 10 * k), {
+          color,
+          weight: 600,
+          align: 'center',
+        });
+      const away = up > 6 ? Math.sign(tip.y - ball.y) : 0;
+      // g goes on the side the velocity arrow is not
+      label('g', gTip.x + (currentPos.vy >= 0 ? 10 : -10) * k, gTip.y - 4, INK.weight);
+      label('v', tip.x + 10 * k, tip.y + away * 6 * k, INK.velocity);
+    }
+
+    ctx.fillStyle = INK.ink;
     ctx.beginPath();
-    ctx.arc(apexCanvasX, apexCanvasY, 3, 0, Math.PI * 2);
+    ctx.arc(ball.x, ball.y, 5 * Math.min(k, 1.5), 0, Math.PI * 2);
     ctx.fill();
   }, [
     currentPos,
+    fontsReady,
     height,
     totalFlightTime,
     v0x,
     v0y,
     gravity,
+    resized,
     showTrail,
     showVectors,
     totalRange,
     maxApexHeight,
-    rad,
-    timeToApex,
     vectorScale,
   ]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Zone 1: Interactive Sandbox Stage (65% width) */}
-      <div className="lg:col-span-8 flex flex-col gap-4">
-        <div className="relative rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-sm">
-          {/* Top Canvas Bar */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900/90">
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-medium text-slate-200">Ballistics & Kinematics Canvas</span>
-              <span aria-hidden="true">·</span>
-              <span>2D Newtonian Physics</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowVectors(!showVectors)}
-                className={`px-2.5 py-1 text-xs rounded transition-colors ${
-                  showVectors ? 'bg-cyan-950 text-cyan-300 border border-cyan-800' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Vectors
-              </button>
-              <button
-                onClick={() => setShowTrail(!showTrail)}
-                className={`px-2.5 py-1 text-xs rounded transition-colors ${
-                  showTrail ? 'bg-cyan-950 text-cyan-300 border border-cyan-800' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Trail
-              </button>
-            </div>
+    <SimLayout
+      title="Projectiles"
+      intro="Press Play and compare the two velocity components: with no drag, only the vertical one changes."
+      stage={
+        <SimCanvas
+          ref={canvasRef}
+          width={W}
+          height={H}
+          label={`Height against horizontal distance for a projectile launched at ${angle}° and ${velocity} m s⁻¹, with arrows for its velocity v and the acceleration of free fall g.`}
+        />
+      }
+      actions={
+        <>
+          <PlayButton playing={isPlaying} onChange={setIsPlaying} />
+          <Button onClick={handleStepForward} disabled={isPlaying}>
+            Step
+          </Button>
+          <Button onClick={handleReset}>Reset</Button>
+          <Choice
+            label="Speed"
+            value={simSpeed}
+            onChange={setSimSpeed}
+            options={[0.25, 0.5, 1].map((s) => ({ value: s, label: `${s}×` }))}
+          />
+        </>
+      }
+      readouts={
+        <Readouts
+          items={[
+            { label: 'Horizontal velocity', value: `${currentPos.vx.toFixed(1)} m s⁻¹`, swatch: INK.velocity },
+            {
+              label: 'Vertical velocity',
+              value: `${currentPos.vy.toFixed(1).replace('-', '−')} m s⁻¹`,
+              swatch: INK.velocity,
+            },
+            { label: 'Time', value: `${simTime.toFixed(2)} s` },
+            { label: 'Distance', value: `${currentPos.x.toFixed(1)} m` },
+            { label: 'Height', value: `${currentPos.y.toFixed(1)} m` },
+            { label: 'Peak without drag', value: `${maxApexHeight.toFixed(1)} m` },
+          ]}
+        />
+      }
+      controls={
+        <>
+          <Slider
+            label={
+              <>
+                Launch speed <MathTex math="v_0" />
+              </>
+            }
+            display={`${velocity} m s⁻¹`}
+            min={5}
+            max={60}
+            step={1}
+            value={velocity}
+            onChange={setVelocity}
+          />
+          <Slider
+            label={
+              <>
+                Launch angle <MathTex math="\theta" />
+              </>
+            }
+            display={`${angle}°`}
+            min={0}
+            max={90}
+            step={1}
+            value={angle}
+            onChange={setAngle}
+          />
+          <Slider
+            label={
+              <>
+                Launch height <MathTex math="y_0" />
+              </>
+            }
+            display={`${height} m`}
+            min={0}
+            max={40}
+            step={1}
+            value={height}
+            onChange={setHeight}
+          />
+          <Slider
+            label={
+              <>
+                Air drag <MathTex math="k" />
+              </>
+            }
+            display={airDrag === 0 ? 'None' : `${airDrag.toFixed(3)} m⁻¹`}
+            min={0}
+            max={0.05}
+            step={0.005}
+            value={airDrag}
+            onChange={setAirDrag}
+          />
+          <Choice
+            label={`Gravity, ${gravity} m s⁻²`}
+            value={gravity}
+            onChange={setGravity}
+            options={GRAVITY_PRESETS}
+          />
+          <div className="flex flex-col">
+            <Check label="Arrows" checked={showVectors} onChange={setShowVectors} />
+            <Check label="Path so far" checked={showTrail} onChange={setShowTrail} swatch={INK.velocity} />
           </div>
-
-          {/* Canvas Viewport */}
-          <div className="relative w-full aspect-[16/9] max-h-[460px] bg-slate-950">
-            <canvas
-              ref={canvasRef}
-              width={800}
-              height={450}
-              className="w-full h-full block"
-            />
-          </div>
-
-          {/* Bottom Live Telemetry Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-900/80 border-t border-slate-800 text-xs">
-            <div>
-              <div className="text-slate-400">Simulation Time</div>
-              <div className="font-mono text-sm text-cyan-400 tabular-nums">
-                {simTime.toFixed(2)} s
-              </div>
-            </div>
-            <div>
-              <div className="text-slate-400">Coordinates (x, y)</div>
-              <div className="font-mono text-sm text-slate-200 tabular-nums">
-                ({currentPos.x.toFixed(1)}m, {currentPos.y.toFixed(1)}m)
-              </div>
-            </div>
-            <div>
-              <div className="text-slate-400">Apex Height (max H)</div>
-              <div className="font-mono text-sm text-emerald-400 tabular-nums">
-                {maxApexHeight.toFixed(1)} m
-              </div>
-            </div>
-            <div>
-              <div className="text-slate-400">Vector Exaggeration</div>
-              <div className="font-mono text-sm text-purple-400 tabular-nums">
-                {vectorScale.toFixed(1)}x Boost
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Playback Transport Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-slate-800 bg-slate-900/60">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIsPlaying(!isPlaying)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap"
-            >
-              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>{isPlaying ? 'Pause' : 'Launch / Resume'}</span>
-            </button>
-            <button
-              onClick={handleStepForward}
-              disabled={isPlaying}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs transition-colors whitespace-nowrap"
-              title="Step forward 1 frame"
-            >
-              Step
-            </button>
-            <button
-              onClick={handleReset}
-              className="flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs transition-colors whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
-          </div>
-
-          {/* Speed Presets */}
-          <div className="flex items-center gap-1 text-xs">
-            <span className="text-slate-400 mr-1">Speed:</span>
-            {[0.25, 0.5, 1].map((s) => (
-              <button
-                key={s}
-                onClick={() => setSimSpeed(s)}
-                className={`px-2 py-1 rounded text-xs transition-colors ${
-                  simSpeed === s ? 'bg-slate-700 text-white font-medium' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {s}x
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Zone 2: Control & Concept Deck (35% width) */}
-      <div className="lg:col-span-4 flex flex-col gap-4">
-        {/* Parameter Sliders Deck */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-white tracking-tight">Kinematic Parameters</h2>
-
-          {/* Vector Exaggeration Slider */}
-          <div className="space-y-1.5 p-3 rounded-lg bg-slate-950 border border-slate-800">
-            <div className="flex justify-between text-xs">
-              <span className="text-purple-300 font-medium">Vector Line Exaggeration Boost:</span>
-              <span className="font-mono text-purple-400 font-bold">{vectorScale.toFixed(1)}x</span>
-            </div>
-            <input
-              type="range"
-              min="1.0"
-              max="5.0"
-              step="0.5"
-              value={vectorScale}
-              onChange={(e) => setVectorScale(Number(e.target.value))}
-              className="w-full accent-purple-500 cursor-pointer"
-            />
-            <p className="text-[11px] text-slate-400">
-              Magnifies glowing velocity components (vx, vy, v) and gravity vector arrows.
+          <Slider
+            label="Arrow length"
+            display={`${vectorScale.toFixed(1)}×`}
+            min={1}
+            max={5}
+            step={0.5}
+            value={vectorScale}
+            onChange={setVectorScale}
+          />
+        </>
+      }
+      notes={
+        <>
+          <Note title="Position after time t">
+            <MathTex block math="x = v_0 t\cos\theta" />
+            <MathTex block math="y = y_0 + v_0 t\sin\theta - \tfrac{1}{2}gt^2" />
+            <p className="text-pencil">
+              The two directions are independent. The dashed line on the graph is this path, with no drag.
             </p>
-          </div>
-
-          {/* Velocity Slider */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-300">Initial Velocity (<MathTex math="v_0" />)</span>
-              <span className="font-mono text-cyan-400 tabular-nums">{velocity} m/s</span>
-            </div>
-            <input
-              type="range"
-              min="5"
-              max="60"
-              step="1"
-              value={velocity}
-              onChange={(e) => setVelocity(Number(e.target.value))}
-              className="w-full accent-cyan-500 cursor-pointer"
-            />
-          </div>
-
-          {/* Launch Angle Slider */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-300">Launch Angle (<MathTex math="\theta" />)</span>
-              <span className="font-mono text-amber-400 tabular-nums">{angle}°</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="90"
-              step="1"
-              value={angle}
-              onChange={(e) => setAngle(Number(e.target.value))}
-              className="w-full accent-amber-500 cursor-pointer"
-            />
-          </div>
-
-          {/* Initial Height Slider */}
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-300">Initial Height (<MathTex math="y_0" />)</span>
-              <span className="font-mono text-emerald-400 tabular-nums">{height} m</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="40"
-              step="1"
-              value={height}
-              onChange={(e) => setHeight(Number(e.target.value))}
-              className="w-full accent-emerald-500 cursor-pointer"
-            />
-          </div>
-
-          {/* Gravity Selector */}
-          <div className="space-y-1.5 pt-2 border-t border-slate-800">
-            <label className="block text-xs text-slate-300">Gravitational Acceleration (<MathTex math="g" />)</label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {GRAVITY_PRESETS.map((p) => (
-                <button
-                  key={p.name}
-                  onClick={() => setGravity(p.g)}
-                  className={`px-2 py-1.5 text-xs text-left rounded border transition-colors ${
-                    Math.abs(gravity - p.g) < 0.01
-                      ? 'border-cyan-600 bg-cyan-950/60 text-cyan-200'
-                      : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Air Drag Resistance */}
-          <div className="space-y-1.5 pt-2 border-t border-slate-800">
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-300">Air Drag Resistance (<MathTex math="k" />)</span>
-              <span className="font-mono text-slate-300 tabular-nums">
-                {airDrag === 0 ? 'Vacuum (0.00)' : airDrag.toFixed(3)}
-              </span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="0.05"
-              step="0.005"
-              value={airDrag}
-              onChange={(e) => setAirDrag(Number(e.target.value))}
-              className="w-full accent-slate-400 cursor-pointer"
-            />
-          </div>
-        </div>
-
-        {/* Concept Deck & Mathematical Equations */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3 text-xs leading-relaxed">
-          <div className="flex items-center gap-1.5 text-slate-200 font-semibold">
-            <Info className="w-4 h-4 text-cyan-400" />
-            <span>Physics Principle & Derivations</span>
-          </div>
-          <p className="text-slate-300">
-            Horizontal and vertical motions are strictly independent. The horizontal velocity is constant while the vertical velocity accelerates downward under gravity.
-          </p>
-
-          <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 space-y-2">
-            <div className="text-slate-400">Position Equations:</div>
-            <div className="text-cyan-300">
-              <MathTex block math="x(t) = v_0 \cos\theta \cdot t" />
-            </div>
-            <div className="text-cyan-300">
-              <MathTex block math="y(t) = y_0 + v_0 \sin\theta \cdot t - \frac{1}{2}gt^2" />
-            </div>
-          </div>
-
-          <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 space-y-2">
-            <div className="text-slate-400">Maximum Range (when <MathTex math="y_0 = 0" />):</div>
-            <div className="text-amber-300">
-              <MathTex block math="R = \frac{v_0^2 \sin(2\theta)}{g}" />
-            </div>
-            <p className="text-slate-400 text-[11px]">
-              Maximum range occurs when <MathTex math="\sin(2\theta) = 1" />, yielding exactly <strong className="text-slate-200">45°</strong>.
+          </Note>
+          <Note title="Range on level ground">
+            <MathTex block math="R = \frac{v_0^2\sin 2\theta}{g}" />
+            <p className="text-pencil">
+              With no drag, the range is greatest at 45°. Two angles that add up to 90° give the same range.
             </p>
-          </div>
-        </div>
-      </div>
-    </div>
+          </Note>
+        </>
+      }
+    />
   );
 };

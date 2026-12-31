@@ -1,7 +1,19 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Play, RotateCcw, Plus, Minus, Trash2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Plus } from 'lucide-react';
 import { MathTex } from '../MathTex';
-import { drawExaggeratedVector } from '../../utils/canvasVector';
+import { Button, Check, Choice, Note, PlayButton, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
+import {
+  INK,
+  drawGraphPaper,
+  drawLabel,
+  drawVector,
+  prepareCanvas,
+  startsPlaying,
+  useFontsReady,
+} from '../../utils/canvas';
+
+const W = 800;
+const H = 450;
 
 interface PointCharge {
   id: string;
@@ -15,54 +27,54 @@ interface TestParticle {
   y: number;
   vx: number;
   vy: number;
-  q: number; // +1 for proton, -1 for electron
+  q: number; // +1 or -1
   trail: { x: number; y: number }[];
 }
 
-export const ElectricFieldSimulation: React.FC = () => {
-  const [charges, setCharges] = useState<PointCharge[]>([
-    { id: 'c1', x: 260, y: 220, q: 2 },
-    { id: 'c2', x: 540, y: 220, q: -2 },
-  ]);
-  const [showFieldVectors, setShowFieldVectors] = useState<boolean>(true);
-  const [vectorScale, setVectorScale] = useState<number>(2.0); // Vector exaggeration boost
-  const [showPotential, setShowPotential] = useState<boolean>(false);
-  const [selectedChargeType, setSelectedChargeType] = useState<number>(2); // +2 uC default to add
+const PAIR: PointCharge[] = [
+  { id: 'c1', x: 260, y: 220, q: 2 },
+  { id: 'c2', x: 540, y: 220, q: -2 },
+];
 
+const FOUR: PointCharge[] = [
+  { id: 'c1', x: 300, y: 150, q: 2 },
+  { id: 'c2', x: 500, y: 150, q: -2 },
+  { id: 'c3', x: 300, y: 290, q: -2 },
+  { id: 'c4', x: 500, y: 290, q: 2 },
+];
+
+/** Where the Add charge button tries to put a charge, in order, so it never lands on another one. */
+const FREE_SPOTS = [400, 200, 600, 100, 700, 300, 500].flatMap((x) => [220, 340, 100].map((y) => ({ x, y })));
+
+let nextId = 0;
+
+export const ElectricFieldSimulation: React.FC = () => {
+  const [charges, setCharges] = useState<PointCharge[]>(PAIR);
+  const [showField, setShowField] = useState<boolean>(true);
+  const [vectorScale, setVectorScale] = useState<number>(2.0);
+  const [newCharge, setNewCharge] = useState<number>(2); // microCoulombs
   const [testParticles, setTestParticles] = useState<TestParticle[]>([]);
-  const [isSimulatingParticles, setIsSimulatingParticles] = useState<boolean>(true);
+  const [isSimulatingParticles, setIsSimulatingParticles] = useState<boolean>(startsPlaying);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggedChargeIdRef = useRef<string | null>(null);
+  const fontsReady = useFontsReady();
 
-  // Clear all
-  const handleClear = () => {
-    setCharges([]);
+  const arrange = (layout: PointCharge[]) => {
+    setCharges(layout);
     setTestParticles([]);
   };
 
-  // Reset to electric dipole preset
-  const handleResetDipole = () => {
-    setCharges([
-      { id: 'c1', x: 260, y: 220, q: 2 },
-      { id: 'c2', x: 540, y: 220, q: -2 },
-    ]);
-    setTestParticles([]);
+  const placeCharge = (x: number, y: number) =>
+    setCharges((prev) => [...prev, { id: `charge_${nextId++}`, x, y, q: newCharge }]);
+
+  const handleAddCharge = () => {
+    const spot =
+      FREE_SPOTS.find((s) => charges.every((c) => Math.hypot(c.x - s.x, c.y - s.y) > 70)) ?? FREE_SPOTS[0];
+    placeCharge(spot.x, spot.y);
   };
 
-  // Reset to quadrapole preset
-  const handleResetQuadrupole = () => {
-    setCharges([
-      { id: 'c1', x: 300, y: 150, q: 2 },
-      { id: 'c2', x: 500, y: 150, q: -2 },
-      { id: 'c3', x: 300, y: 290, q: -2 },
-      { id: 'c4', x: 500, y: 290, q: 2 },
-    ]);
-    setTestParticles([]);
-  };
-
-  // Launch test particle
-  const handleSpawnTestCharge = (qSign: number) => {
+  const handleRelease = (qSign: number) => {
     setTestParticles((prev) => [
       ...prev,
       {
@@ -74,52 +86,36 @@ export const ElectricFieldSimulation: React.FC = () => {
         trail: [{ x: 400, y: 100 }],
       },
     ]);
+    setIsSimulatingParticles(true);
   };
 
-  // Pointer drag handling
+  const pointerPosition = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * W,
+      y: ((e.clientY - rect.top) / rect.height) * H,
+      k: Math.max(1, W / rect.width),
+    };
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const x = (e.clientX - rect.left) * scaleX;
-    const y = (e.clientY - rect.top) * scaleY;
-
-    // Check if clicked an existing charge
-    const clicked = charges.find(
-      (c) => Math.hypot(c.x - x, c.y - y) < 22
-    );
-
-    if (clicked) {
-      draggedChargeIdRef.current = clicked.id;
+    const { x, y, k } = pointerPosition(e);
+    const hit = charges.find((c) => Math.hypot(c.x - x, c.y - y) < 22 * k);
+    if (hit) {
+      draggedChargeIdRef.current = hit.id;
+      e.currentTarget.setPointerCapture(e.pointerId);
     } else {
-      // Place a new charge if space is available
-      const newCharge: PointCharge = {
-        id: `charge_${Date.now()}`,
-        x,
-        y,
-        q: selectedChargeType,
-      };
-      setCharges((prev) => [...prev, newCharge]);
+      placeCharge(x, y);
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!draggedChargeIdRef.current) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const x = (e.clientX - rect.left) * scaleX;
-    const y = (e.clientY - rect.top) * scaleY;
-
-    setCharges((prev) =>
-      prev.map((c) =>
-        c.id === draggedChargeIdRef.current ? { ...c, x, y } : c
-      )
-    );
+    const id = draggedChargeIdRef.current;
+    if (!id) return;
+    const point = pointerPosition(e);
+    const x = Math.min(W - 16, Math.max(16, point.x));
+    const y = Math.min(H - 16, Math.max(16, point.y));
+    setCharges((prev) => prev.map((c) => (c.id === id ? { ...c, x, y } : c)));
   };
 
   const handlePointerUp = () => {
@@ -193,35 +189,32 @@ export const ElectricFieldSimulation: React.FC = () => {
     return () => cancelAnimationFrame(animId);
   }, [charges, isSimulatingParticles, testParticles.length]);
 
-  // Main Canvas Render
+  // Canvas drawing
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const view = prepareCanvas(canvasRef.current, W, H);
+    if (!view) return;
+    const { ctx, k } = view;
+    const bold = Math.min(k, 1.6);
 
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.fillStyle = '#090e1a';
-    ctx.fillRect(0, 0, w, h);
+    drawGraphPaper(ctx, W, H);
 
     const kConstant = 8000;
+    const chargeRadius = 13 * bold;
 
-    // Field vectors grid
-    if (showFieldVectors && charges.length > 0) {
-      const spacing = 32;
-      for (let x = spacing / 2; x < w; x += spacing) {
-        for (let y = spacing / 2; y < h; y += spacing) {
+    // Field direction, sampled on a grid. Longer and darker means stronger.
+    if (showField && charges.length > 0) {
+      const spacing = k > 1.4 ? 50 : 40;
+      for (let x = spacing / 2; x < W; x += spacing) {
+        for (let y = spacing / 2; y < H; y += spacing) {
           let Ex = 0;
           let Ey = 0;
-
           let tooClose = false;
           for (const c of charges) {
             const dx = x - c.x;
             const dy = y - c.y;
             const rSq = dx * dx + dy * dy;
             const r = Math.sqrt(rSq);
-            if (r < 18) {
+            if (r < chargeRadius + 10) {
               tooClose = true;
               break;
             }
@@ -229,261 +222,167 @@ export const ElectricFieldSimulation: React.FC = () => {
             Ex += fieldMag * dx;
             Ey += fieldMag * dy;
           }
-
-          if (tooClose) continue;
-
           const totalE = Math.hypot(Ex, Ey);
-          if (totalE < 0.001) continue;
+          if (tooClose || totalE < 0.001) continue;
 
-          const arrowLen = Math.min(26, Math.max(8, Math.log(totalE + 1) * 4.5 * (vectorScale * 0.7)));
-          const dirX = Ex / totalE;
-          const dirY = Ey / totalE;
-
-          const opacity = Math.min(0.95, Math.max(0.3, totalE / 35));
-          ctx.strokeStyle = `rgba(56, 189, 248, ${opacity})`;
-          ctx.lineWidth = 2.2;
-
-          ctx.beginPath();
-          ctx.moveTo(x - (dirX * arrowLen) / 2, y - (dirY * arrowLen) / 2);
-          ctx.lineTo(x + (dirX * arrowLen) / 2, y + (dirY * arrowLen) / 2);
-          ctx.stroke();
-
-          // Arrow head
-          const headX = x + (dirX * arrowLen) / 2;
-          const headY = y + (dirY * arrowLen) / 2;
-          const angle = Math.atan2(dirY, dirX);
-          ctx.fillStyle = `rgba(56, 189, 248, ${opacity})`;
-          ctx.beginPath();
-          ctx.moveTo(headX, headY);
-          ctx.lineTo(
-            headX - 6 * Math.cos(angle - Math.PI / 6),
-            headY - 6 * Math.sin(angle - Math.PI / 6)
-          );
-          ctx.lineTo(
-            headX - 6 * Math.cos(angle + Math.PI / 6),
-            headY - 6 * Math.sin(angle + Math.PI / 6)
-          );
-          ctx.fill();
+          const length = Math.min(spacing * 0.9, (11 + 6 * Math.log(totalE + 1)) * (0.5 + vectorScale / 4) * Math.min(k, 1.4));
+          const half = { x: (Ex / totalE) * (length / 2), y: (Ey / totalE) * (length / 2) };
+          ctx.globalAlpha = Math.min(1, 0.45 + totalE / 8);
+          drawVector(view, { x: x - half.x, y: y - half.y }, { x: x + half.x, y: y + half.y }, {
+            color: INK.pencil,
+            width: 1.5,
+          });
         }
       }
+      ctx.globalAlpha = 1;
     }
 
-    // Test particle trails & heads + Exaggerated Vectors
+    const drawSign = (x: number, y: number, positive: boolean, r: number) => {
+      ctx.fillStyle = positive ? INK.positive : INK.negative;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = INK.paper;
+      ctx.lineWidth = r * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.5, y);
+      ctx.lineTo(x + r * 0.5, y);
+      if (positive) {
+        ctx.moveTo(x, y - r * 0.5);
+        ctx.lineTo(x, y + r * 0.5);
+      }
+      ctx.stroke();
+    };
+
+    charges.forEach((c) => drawSign(c.x, c.y, c.q > 0, chargeRadius));
+
     testParticles.forEach((p) => {
       if (p.trail.length > 1) {
-        ctx.strokeStyle = p.q > 0 ? 'rgba(239, 68, 68, 0.6)' : 'rgba(16, 185, 129, 0.6)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = p.q > 0 ? INK.positive : INK.negative;
+        ctx.lineWidth = 2 * bold;
+        ctx.setLineDash([5, 4]);
         ctx.beginPath();
-        p.trail.forEach((pt, i) => {
-          if (i === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
+        p.trail.forEach((point, i) => {
+          if (i === 0) ctx.moveTo(point.x, point.y);
+          else ctx.lineTo(point.x, point.y);
         });
         ctx.stroke();
+        ctx.setLineDash([]);
       }
-
-      ctx.fillStyle = p.q > 0 ? '#ef4444' : '#10b981';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Velocity Vector on test particle
-      const vMag = Math.hypot(p.vx, p.vy);
-      if (vMag > 5) {
-        const vLen = Math.min(50, Math.max(15, vMag * 0.4 * vectorScale));
-        drawExaggeratedVector(ctx, p.x, p.y, p.x + (p.vx / vMag) * vLen, p.y + (p.vy / vMag) * vLen, {
-          color: '#06b6d4',
-          lineWidth: 3.5,
-          headLength: 12,
+      const speed = Math.hypot(p.vx, p.vy);
+      if (speed > 5) {
+        const length = Math.min(70, Math.max(24, speed * 0.4 * vectorScale));
+        const along = { x: p.vx / speed, y: p.vy / speed };
+        drawVector(view, p, { x: p.x + along.x * length, y: p.y + along.y * length }, {
+          color: INK.velocity,
           label: 'v',
-          glow: true,
+          labelOffset: { x: along.x * 13 * bold, y: along.y * 13 * bold },
+          labelAlign: 'center',
         });
       }
+      drawSign(p.x, p.y, p.q > 0, 7 * bold);
     });
 
-    // Draw Source Charges
-    charges.forEach((c) => {
-      const isPos = c.q > 0;
-      const radius = 16;
+    if (charges.length === 0) {
+      drawLabel(view, 'Tap here to place a charge', W / 2, H / 2, { color: INK.pencil, size: 15, align: 'center' });
+    }
+  }, [charges, fontsReady, showField, testParticles, vectorScale]);
 
-      const grad = ctx.createRadialGradient(
-        c.x - 3,
-        c.y - 3,
-        2,
-        c.x,
-        c.y,
-        radius
-      );
-      if (isPos) {
-        grad.addColorStop(0, '#f87171');
-        grad.addColorStop(1, '#dc2626');
-      } else {
-        grad.addColorStop(0, '#60a5fa');
-        grad.addColorStop(1, '#2563eb');
-      }
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = isPos ? '#fca5a5' : '#93c5fd';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Sign symbol (+ or -)
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 15px ui-sans-serif, system-ui';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(isPos ? `+${c.q}` : `${c.q}`, c.x, c.y);
-    });
-  }, [charges, showFieldVectors, showPotential, testParticles, vectorScale]);
+  const positives = charges.filter((c) => c.q > 0).length;
+  const negatives = charges.length - positives;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Zone 1: Interactive Sandbox Stage */}
-      <div className="lg:col-span-8 flex flex-col gap-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-sm">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900/90">
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-medium text-slate-200">Coulomb's Law & Vector Field Canvas</span>
-              <span aria-hidden="true">·</span>
-              <span>Click to add charge or drag existing</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowFieldVectors(!showFieldVectors)}
-                className={`px-2.5 py-1 text-xs rounded transition-colors ${
-                  showFieldVectors
-                    ? 'bg-cyan-950 text-cyan-300 border border-cyan-800'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                E-Field Vectors
-              </button>
-            </div>
-          </div>
-
-          <div className="relative w-full aspect-[16/9] max-h-[440px] bg-slate-950">
-            <canvas
-              ref={canvasRef}
-              width={800}
-              height={450}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              className="w-full h-full block cursor-crosshair touch-none"
-            />
-          </div>
-
-          {/* Test Particle Launchers Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-900/80 border-t border-slate-800 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400">Launch Test Particle:</span>
-              <button
-                onClick={() => handleSpawnTestCharge(1)}
-                className="px-2.5 py-1 rounded bg-red-950/80 text-red-300 border border-red-800/80 hover:bg-red-900 transition-colors"
-              >
-                +q Proton
-              </button>
-              <button
-                onClick={() => handleSpawnTestCharge(-1)}
-                className="px-2.5 py-1 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800/80 hover:bg-emerald-900 transition-colors"
-              >
-                -q Electron
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleResetDipole}
-                className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:text-white transition-colors"
-              >
-                Dipole Preset
-              </button>
-              <button
-                onClick={handleResetQuadrupole}
-                className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:text-white transition-colors"
-              >
-                Quadrupole Preset
-              </button>
-              <button
-                onClick={handleClear}
-                className="p-1 rounded text-slate-400 hover:text-rose-400 transition-colors"
-                title="Clear all"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Zone 2: Control & Concept Deck */}
-      <div className="lg:col-span-4 flex flex-col gap-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-white tracking-tight">Placement Tool & Vectors</h2>
-
-          {/* Vector Exaggeration Slider */}
-          <div className="space-y-1.5 p-3 rounded-lg bg-slate-950 border border-slate-800">
-            <div className="flex justify-between text-xs">
-              <span className="text-purple-300 font-medium">Vector Line Exaggeration Boost:</span>
-              <span className="font-mono text-purple-400 font-bold">{vectorScale.toFixed(1)}x</span>
-            </div>
-            <input
-              type="range"
-              min="1.0"
-              max="4.0"
-              step="0.5"
-              value={vectorScale}
-              onChange={(e) => setVectorScale(Number(e.target.value))}
-              className="w-full accent-purple-500 cursor-pointer"
-            />
-            <p className="text-[11px] text-slate-400">
-              Magnifies field line arrowheads and particle velocity vector lines.
-            </p>
-          </div>
-
-          <div className="space-y-2 text-xs">
-            <label className="text-slate-300">New Charge to Place on Click:</label>
+    <SimLayout
+      title="Field around point charges"
+      intro="Drag a charge, or tap an empty space to add one, and watch the field rearrange. Then release a test charge into it."
+      stage={
+        <SimCanvas
+          ref={canvasRef}
+          width={W}
+          height={H}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className="cursor-crosshair touch-none"
+          label={`Electric field of ${positives} positive and ${negatives} negative charges, with arrows pointing away from positive charges and towards negative ones.`}
+        />
+      }
+      actions={
+        <>
+          <PlayButton playing={isSimulatingParticles} onChange={setIsSimulatingParticles} />
+          <Button onClick={() => handleRelease(1)}>Release positive</Button>
+          <Button onClick={() => handleRelease(-1)}>Release negative</Button>
+          <Check label="Show field" checked={showField} onChange={setShowField} swatch={INK.pencil} />
+        </>
+      }
+      readouts={
+        <Readouts
+          items={[
+            { label: 'Positive charges, +2 µC', value: positives, swatch: INK.positive },
+            { label: 'Negative charges, −2 µC', value: negatives, swatch: INK.negative },
+            { label: 'Test charges moving', value: testParticles.length },
+          ]}
+        />
+      }
+      controls={
+        <>
+          <Choice
+            label="Next charge"
+            options={[
+              { value: 2, label: '+2 µC' },
+              { value: -2, label: '−2 µC' },
+            ]}
+            value={newCharge}
+            onChange={setNewCharge}
+          />
+          <Button onClick={handleAddCharge} className="w-full">
+            <Plus aria-hidden="true" className="size-4" />
+            Add charge
+          </Button>
+          <div className="space-y-2 border-t border-rule pt-4">
+            <h3 className="text-sm text-pencil">Arrangements</h3>
             <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => setSelectedChargeType(2)}
-                className={`flex items-center justify-center gap-1.5 p-2 rounded border transition-colors ${
-                  selectedChargeType > 0
-                    ? 'border-red-600 bg-red-950/60 text-red-200'
-                    : 'border-slate-800 bg-slate-900 text-slate-400'
-                }`}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Positive (+2 µC)</span>
-              </button>
-              <button
-                onClick={() => setSelectedChargeType(-2)}
-                className={`flex items-center justify-center gap-1.5 p-2 rounded border transition-colors ${
-                  selectedChargeType < 0
-                    ? 'border-blue-600 bg-blue-950/60 text-blue-200'
-                    : 'border-slate-800 bg-slate-900 text-slate-400'
-                }`}
-              >
-                <Minus className="w-3.5 h-3.5" />
-                <span>Negative (-2 µC)</span>
-              </button>
+              <Button onClick={() => arrange(PAIR)}>Pair</Button>
+              <Button onClick={() => arrange(FOUR)}>Four</Button>
             </div>
+            <Button
+              variant="quiet"
+              onClick={() => arrange([])}
+              disabled={charges.length === 0 && testParticles.length === 0}
+            >
+              Clear all charges
+            </Button>
           </div>
-
-          <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 space-y-2 text-xs">
-            <div className="text-slate-400">Coulomb's Law (Electric Field):</div>
-            <div className="text-cyan-300">
-              <MathTex block math="\vec{E} = \frac{1}{4\pi\varepsilon_0}\sum_{i} \frac{q_i}{r_i^2}\hat{r}_i" />
-            </div>
-            <p className="text-slate-300 text-[11px] pt-1">
-              Field vectors always originate outwards from positive source charges and terminate inwards upon negative charges.
+          <Slider
+            label="Arrow length"
+            display={`× ${vectorScale.toFixed(1)}`}
+            value={vectorScale}
+            min={1}
+            max={4}
+            step={0.5}
+            onChange={setVectorScale}
+          />
+        </>
+      }
+      notes={
+        <>
+          <Note title="Field of one point charge">
+            <MathTex block math="E = \frac{Q}{4\pi\varepsilon_0 r^2}" />
+            <p className="text-pencil">
+              The field points away from a positive charge and towards a negative one. Doubling the distance makes it
+              four times weaker.
             </p>
-          </div>
-        </div>
-      </div>
-    </div>
+          </Note>
+          <Note title="Several charges together">
+            <MathTex block math="\vec{E} = \vec{E}_1 + \vec{E}_2 + \cdots" />
+            <p className="text-pencil">
+              Add the fields as vectors. Each arrow shows the direction of the force on a small positive charge placed
+              there.
+            </p>
+          </Note>
+        </>
+      }
+    />
   );
 };
