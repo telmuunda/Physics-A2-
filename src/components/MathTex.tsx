@@ -22,7 +22,7 @@ export const MathTex: React.FC<MathTexProps> = ({ math, block = false, className
 
   return (
     <span
-      className={`inline-block select-text ${className}`}
+      className={`${block ? 'block overflow-x-auto overflow-y-hidden' : ''} select-text ${className}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

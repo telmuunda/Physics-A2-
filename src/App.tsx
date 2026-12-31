@@ -1,325 +1,176 @@
-import React, { useState } from 'react';
-import { Target, Award, BookOpen, CheckSquare, LineChart, AlertOctagon, Layers, Activity } from 'lucide-react';
-import { ScoreTargetDashboard } from './components/ScoreTargetDashboard';
-import { VerbatimDefinitionTrainer } from './components/paper4/VerbatimDefinitionTrainer';
-import { StructuredPaper4Simulator } from './components/paper4/StructuredPaper4Simulator';
-import { PlanningMasteryQ1 } from './components/paper5/PlanningMasteryQ1';
-import { AnalysisEvaluationQ2 } from './components/paper5/AnalysisEvaluationQ2';
-import { BlacklistExaminerReport } from './components/BlacklistExaminerReport';
-import { FormulaVault } from './components/vault/FormulaVault';
-import { ProjectileMotion } from './components/physics/ProjectileMotion';
-import { PendulumSimulation } from './components/physics/PendulumSimulation';
-import { WaveOpticsSimulation } from './components/physics/WaveOpticsSimulation';
-import { ElectricFieldSimulation } from './components/physics/ElectricFieldSimulation';
-import { ChargedParticleFields } from './components/physics/ChargedParticleFields';
-import { OrbitalGravitation } from './components/physics/OrbitalGravitation';
-import { LenzInductionSimulation } from './components/physics/LenzInductionSimulation';
-import { CircularMotionBanking } from './components/physics/CircularMotionBanking';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Menu, X } from 'lucide-react';
 
-type NavTab =
-  | 'target'
-  | 'p4_definitions'
-  | 'p4_structured'
-  | 'p5_planning'
-  | 'p5_analysis'
-  | 'blacklist'
-  | 'vault'
-  | 'simulations';
+const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] })));
 
-type SimType =
-  | 'projectile'
-  | 'fields'
-  | 'orbit'
-  | 'lenz'
-  | 'banking'
-  | 'pendulum'
-  | 'waves'
-  | 'electric';
+const Overview = page(() => import('./components/Overview'), 'Overview');
+const Definitions = page(() => import('./components/paper4/VerbatimDefinitionTrainer'), 'VerbatimDefinitionTrainer');
+const Questions = page(() => import('./components/paper4/StructuredPaper4Simulator'), 'StructuredPaper4Simulator');
+const Planning = page(() => import('./components/paper5/PlanningMasteryQ1'), 'PlanningMasteryQ1');
+const Analysis = page(() => import('./components/paper5/AnalysisEvaluationQ2'), 'AnalysisEvaluationQ2');
+const Mistakes = page(() => import('./components/BlacklistExaminerReport'), 'BlacklistExaminerReport');
+const Formulae = page(() => import('./components/vault/FormulaVault'), 'FormulaVault');
+const Simulations = lazy(() => import('./components/Simulations').then((m) => ({ default: m.Simulations })));
+
+const NAV = [
+  {
+    heading: 'Paper 4',
+    items: [
+      { id: 'definitions', name: 'Definitions' },
+      { id: 'questions', name: 'Structured questions' },
+    ],
+  },
+  {
+    heading: 'Paper 5',
+    items: [
+      { id: 'planning', name: 'Planning' },
+      { id: 'analysis', name: 'Analysis' },
+    ],
+  },
+  {
+    heading: 'Reference',
+    items: [
+      { id: 'mistakes', name: 'Common mistakes' },
+      { id: 'formulae', name: 'Formulae' },
+      { id: 'simulations', name: 'Simulations' },
+    ],
+  },
+];
+
+const TITLES = Object.fromEntries(NAV.flatMap((group) => group.items.map((item) => [item.id, item.name])));
+
+/** The address after the hash is the page, e.g. #/simulations/orbit, so back, forward and bookmarks work. */
+function useRoute() {
+  const read = () => window.location.hash.replace(/^#\/?/, '').split('/');
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const update = () => setRoute(read());
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
+  return route;
+}
+
+const NavList: React.FC<{ current: string }> = ({ current }) => (
+  <div className="space-y-6">
+    {NAV.map((group) => (
+      <div key={group.heading}>
+        <h2 className="text-sm text-pencil">{group.heading}</h2>
+        <ul className="mt-1">
+          {group.items.map((item) => (
+            <li key={item.id}>
+              <a
+                href={`#/${item.id}`}
+                aria-current={current === item.id ? 'page' : undefined}
+                className={`-ml-[15px] flex min-h-11 items-center border-l-[3px] pl-3 ${
+                  current === item.id
+                    ? 'border-ink font-semibold'
+                    : 'border-transparent hover:text-pen hover:underline hover:underline-offset-4'
+                }`}
+              >
+                {item.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))}
+  </div>
+);
+
+const Wordmark = () => (
+  <a href="#/" className="inline-flex min-h-11 items-center font-serif text-xl font-semibold tracking-tight">
+    Axiom
+  </a>
+);
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('target');
-  const [activeSim, setActiveSim] = useState<SimType>('fields');
+  const [section, detail] = useRoute();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const firstRender = useRef(true);
+
+  useEffect(() => {
+    document.title = TITLES[section] ? `${TITLES[section]} | Axiom` : 'Axiom: A2 Physics practice for Cambridge 9702';
+    setMenuOpen(false);
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    window.scrollTo(0, 0);
+    mainRef.current?.focus({ preventScroll: true });
+  }, [section]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500/20 selection:text-cyan-200">
-      {/* Top Bar Contract (Zone 1: Brand, Zone 2: Nav, Zone 3: Action) */}
-      <header className="sticky top-0 z-50 flex items-center justify-between px-6 py-3.5 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md">
-        {/* Zone 1: Single text element wordmark */}
-        <button
-          onClick={() => setActiveTab('target')}
-          className="text-lg font-bold tracking-tight text-white hover:text-cyan-400 transition-colors whitespace-nowrap text-left"
-        >
-          CIE 9702 A2 Mastery
-        </button>
+    <div className="min-h-screen lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          mainRef.current?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:bg-paper focus:px-4 focus:py-2"
+      >
+        Skip to content
+      </a>
 
-        {/* Zone 2: Navigation Links (Single Line, 1-2 words each) */}
-        <nav className="hidden lg:flex items-center gap-1 xl:gap-2 text-xs font-medium text-slate-400">
+      <header className="border-b border-rule lg:hidden">
+        <div className="flex items-center justify-between px-5 py-1.5">
+          <Wordmark />
           <button
-            onClick={() => setActiveTab('target')}
-            className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
-              activeTab === 'target' ? 'text-white bg-slate-900 font-semibold' : 'hover:text-white'
-            }`}
+            type="button"
+            aria-expanded={menuOpen}
+            aria-controls="mobile-nav"
+            onClick={() => setMenuOpen((open) => !open)}
+            className="-mr-2 inline-flex min-h-11 items-center gap-2 px-2 font-medium"
           >
-            Target +90/+25
-          </button>
-          <button
-            onClick={() => setActiveTab('p4_definitions')}
-            className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
-              activeTab === 'p4_definitions' ? 'text-cyan-300 bg-cyan-950/60 font-semibold' : 'hover:text-white'
-            }`}
-          >
-            P4 Definitions
-          </button>
-          <button
-            onClick={() => setActiveTab('p4_structured')}
-            className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
-              activeTab === 'p4_structured' ? 'text-cyan-300 bg-cyan-950/60 font-semibold' : 'hover:text-white'
-            }`}
-          >
-            P4 Exam Practice
-          </button>
-          <button
-            onClick={() => setActiveTab('p5_planning')}
-            className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
-              activeTab === 'p5_planning' ? 'text-emerald-300 bg-emerald-950/60 font-semibold' : 'hover:text-white'
-            }`}
-          >
-            P5 Q1 Planning
-          </button>
-          <button
-            onClick={() => setActiveTab('p5_analysis')}
-            className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
-              activeTab === 'p5_analysis' ? 'text-emerald-300 bg-emerald-950/60 font-semibold' : 'hover:text-white'
-            }`}
-          >
-            P5 Q2 Analysis
-          </button>
-          <button
-            onClick={() => setActiveTab('blacklist')}
-            className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
-              activeTab === 'blacklist' ? 'text-rose-300 bg-rose-950/60 font-semibold' : 'hover:text-white'
-            }`}
-          >
-            Examiner Pitfalls
-          </button>
-          <button
-            onClick={() => setActiveTab('vault')}
-            className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
-              activeTab === 'vault' ? 'text-amber-300 bg-amber-950/60 font-semibold' : 'hover:text-white'
-            }`}
-          >
-            Formula Vault
-          </button>
-          <button
-            onClick={() => setActiveTab('simulations')}
-            className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
-              activeTab === 'simulations' ? 'text-purple-300 bg-purple-950/60 font-semibold' : 'hover:text-white'
-            }`}
-          >
-            Lab Simulators
-          </button>
-        </nav>
-
-        {/* Zone 3: 1-2 primary actions */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setActiveTab('p4_definitions')}
-            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-cyan-600 hover:bg-cyan-500 rounded-lg shadow-sm transition-colors whitespace-nowrap"
-          >
-            Start Drill
+            {menuOpen ? <X aria-hidden="true" className="size-5" /> : <Menu aria-hidden="true" className="size-5" />}
+            {menuOpen ? 'Close' : 'Menu'}
           </button>
         </div>
+        {menuOpen && (
+          <nav id="mobile-nav" aria-label="Main" className="border-t border-rule px-5 py-5">
+            <NavList current={section} />
+          </nav>
+        )}
       </header>
 
-      {/* Mobile Sub-Navigation Bar */}
-      <div className="lg:hidden flex items-center gap-1 p-2 bg-slate-900 border-b border-slate-800 overflow-x-auto text-xs">
-        <button
-          onClick={() => setActiveTab('target')}
-          className={`px-2.5 py-1 rounded whitespace-nowrap ${activeTab === 'target' ? 'bg-slate-800 text-white' : 'text-slate-400'}`}
-        >
-          Target
-        </button>
-        <button
-          onClick={() => setActiveTab('p4_definitions')}
-          className={`px-2.5 py-1 rounded whitespace-nowrap ${activeTab === 'p4_definitions' ? 'bg-cyan-950 text-cyan-200' : 'text-slate-400'}`}
-        >
-          P4 Defs
-        </button>
-        <button
-          onClick={() => setActiveTab('p4_structured')}
-          className={`px-2.5 py-1 rounded whitespace-nowrap ${activeTab === 'p4_structured' ? 'bg-cyan-950 text-cyan-200' : 'text-slate-400'}`}
-        >
-          P4 Exam
-        </button>
-        <button
-          onClick={() => setActiveTab('p5_planning')}
-          className={`px-2.5 py-1 rounded whitespace-nowrap ${activeTab === 'p5_planning' ? 'bg-emerald-950 text-emerald-200' : 'text-slate-400'}`}
-        >
-          P5 Q1
-        </button>
-        <button
-          onClick={() => setActiveTab('p5_analysis')}
-          className={`px-2.5 py-1 rounded whitespace-nowrap ${activeTab === 'p5_analysis' ? 'bg-emerald-950 text-emerald-200' : 'text-slate-400'}`}
-        >
-          P5 Q2
-        </button>
-        <button
-          onClick={() => setActiveTab('blacklist')}
-          className={`px-2.5 py-1 rounded whitespace-nowrap ${activeTab === 'blacklist' ? 'bg-rose-950 text-rose-200' : 'text-slate-400'}`}
-        >
-          Pitfalls
-        </button>
-        <button
-          onClick={() => setActiveTab('vault')}
-          className={`px-2.5 py-1 rounded whitespace-nowrap ${activeTab === 'vault' ? 'bg-amber-950 text-amber-200' : 'text-slate-400'}`}
-        >
-          Formulas
-        </button>
-        <button
-          onClick={() => setActiveTab('simulations')}
-          className={`px-2.5 py-1 rounded whitespace-nowrap ${activeTab === 'simulations' ? 'bg-purple-950 text-purple-200' : 'text-slate-400'}`}
-        >
-          Simulators
-        </button>
-      </div>
-
-      {/* Main Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 lg:p-8">
-        {activeTab === 'target' && <ScoreTargetDashboard />}
-        {activeTab === 'p4_definitions' && <VerbatimDefinitionTrainer />}
-        {activeTab === 'p4_structured' && <StructuredPaper4Simulator />}
-        {activeTab === 'p5_planning' && <PlanningMasteryQ1 />}
-        {activeTab === 'p5_analysis' && <AnalysisEvaluationQ2 />}
-        {activeTab === 'blacklist' && <BlacklistExaminerReport />}
-        {activeTab === 'vault' && <FormulaVault />}
-        {activeTab === 'simulations' && (
-          <div className="space-y-6">
-            {/* Simulation Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl border border-slate-800 bg-slate-900/60">
-              <div>
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                  <span>Interactive Physical Systems</span>
-                  <span aria-hidden="true">·</span>
-                  <span>HTML5 Canvas Physics Engines</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-purple-400 font-mono">Visual Intuition</span>
-                </div>
-                <h2 className="text-lg font-bold text-white tracking-tight mt-1">
-                  A2 Physical Concept Laboratories
-                </h2>
-                <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-                  Simulate oscillatory motion, wave interference, ballistic trajectories, and electrostatic vector fields in real time to build deep mathematical and physical intuition.
-                </p>
-              </div>
-
-              {/* Sim Selector */}
-              <div className="flex items-center gap-1.5 p-1 bg-slate-950 rounded-lg border border-slate-800 overflow-x-auto max-w-full">
-                <button
-                  onClick={() => setActiveSim('fields')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    activeSim === 'fields'
-                      ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Crossed E &amp; B Fields
-                </button>
-                <button
-                  onClick={() => setActiveSim('orbit')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    activeSim === 'orbit'
-                      ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Orbital Gravitation
-                </button>
-                <button
-                  onClick={() => setActiveSim('lenz')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    activeSim === 'lenz'
-                      ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Lenz &amp; Motional EMF
-                </button>
-                <button
-                  onClick={() => setActiveSim('banking')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    activeSim === 'banking'
-                      ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Banked Curve Vectors
-                </button>
-                <button
-                  onClick={() => setActiveSim('projectile')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    activeSim === 'projectile'
-                      ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Kinematics (vx, vy, g)
-                </button>
-                <button
-                  onClick={() => setActiveSim('pendulum')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    activeSim === 'pendulum'
-                      ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Harmonic SHM (T, mg, v)
-                </button>
-                <button
-                  onClick={() => setActiveSim('waves')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    activeSim === 'waves'
-                      ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Wave Optics &amp; Snell
-                </button>
-                <button
-                  onClick={() => setActiveSim('electric')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                    activeSim === 'electric'
-                      ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Coulomb Vector Fields
-                </button>
-              </div>
-            </div>
-
-            {/* Active Simulation */}
-            {activeSim === 'fields' && <ChargedParticleFields />}
-            {activeSim === 'orbit' && <OrbitalGravitation />}
-            {activeSim === 'lenz' && <LenzInductionSimulation />}
-            {activeSim === 'banking' && <CircularMotionBanking />}
-            {activeSim === 'projectile' && <ProjectileMotion />}
-            {activeSim === 'pendulum' && <PendulumSimulation />}
-            {activeSim === 'waves' && <WaveOpticsSimulation />}
-            {activeSim === 'electric' && <ElectricFieldSimulation />}
-          </div>
-        )}
-      </main>
-
-      {/* Footer */}
-      <footer className="mt-auto border-t border-slate-800/80 bg-slate-950 py-4 px-6 text-center text-xs text-slate-500">
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <span>Cambridge International A Level Physics (CIE 9702)</span>
-          <span aria-hidden="true">·</span>
-          <span>A2 Level Papers 4 &amp; 5 Mastery Program</span>
-          <span aria-hidden="true">·</span>
-          <span>Target Score: +90/100 (Paper 4) &amp; +25/30 (Paper 5)</span>
+      <aside className="hidden border-r border-rule lg:block">
+        <div className="sticky top-0 max-h-screen overflow-y-auto px-7 py-6">
+          <Wordmark />
+          <nav aria-label="Main" className="mt-6">
+            <NavList current={section} />
+          </nav>
         </div>
-      </footer>
+      </aside>
+
+      <main
+        ref={mainRef}
+        id="main"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-[72rem] min-w-0 px-4 pt-8 pb-20 outline-none sm:px-8 lg:px-12 lg:pt-12"
+      >
+        <Suspense fallback={<p className="py-16 text-pencil">Loading…</p>}>
+          {section === 'definitions' ? (
+            <Definitions />
+          ) : section === 'questions' ? (
+            <Questions />
+          ) : section === 'planning' ? (
+            <Planning />
+          ) : section === 'analysis' ? (
+            <Analysis />
+          ) : section === 'mistakes' ? (
+            <Mistakes />
+          ) : section === 'formulae' ? (
+            <Formulae />
+          ) : section === 'simulations' ? (
+            <Simulations selected={detail} />
+          ) : (
+            <Overview />
+          )}
+        </Suspense>
+      </main>
     </div>
   );
 }
