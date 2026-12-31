@@ -5,7 +5,8 @@ import {
   drawLabel,
   drawVector,
   prepareCanvas,
-  useFontsReady, useResizeCount,
+  useFontsReady,
+  useResizeCount,
 } from '../../utils/canvas';
 import { MathTex } from '../MathTex';
 import { Button, Check, Choice, Note, PlayButton, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
@@ -29,6 +30,43 @@ function niceStep(min: number) {
   return ([1, 2, 5, 10].find((m) => m * power >= min) ?? 10) * power;
 }
 
+interface Flight {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  t: number;
+  landed: boolean;
+}
+
+const launchFrom = (speed: number, degrees: number, height: number): Flight => {
+  const angle = (degrees * Math.PI) / 180;
+  return { x: 0, y: height, vx: speed * Math.cos(angle), vy: speed * Math.sin(angle), t: 0, landed: false };
+};
+
+/** One step of the flight, by the midpoint method, which is exact when there is no drag. Stops on the ground. */
+function advance(from: Flight, dt: number, gravity: number, drag: number): Flight {
+  if (dt <= 0) return from; // the first frame after Play has no time in it
+  const acceleration = (vx: number, vy: number) => {
+    const speed = Math.hypot(vx, vy);
+    return { x: -drag * speed * vx, y: -gravity - drag * speed * vy };
+  };
+  const start = acceleration(from.vx, from.vy);
+  const a = acceleration(from.vx + (start.x * dt) / 2, from.vy + (start.y * dt) / 2);
+  const after = (time: number, landed: boolean): Flight => ({
+    x: from.x + from.vx * time + (a.x * time * time) / 2,
+    y: landed ? 0 : from.y + from.vy * time + (a.y * time * time) / 2,
+    vx: from.vx + a.x * time,
+    vy: from.vy + a.y * time,
+    t: from.t + time,
+    landed,
+  });
+  const next = after(dt, false);
+  if (next.y > 0) return next;
+  // It reaches the ground part of the way through the step
+  return after((-from.vy - Math.sqrt(Math.max(0, from.vy * from.vy - 2 * a.y * from.y))) / a.y, true);
+}
+
 export const ProjectileMotion: React.FC = () => {
   const [velocity, setVelocity] = useState<number>(30); // m/s
   const [angle, setAngle] = useState<number>(45); // degrees
@@ -43,13 +81,8 @@ export const ProjectileMotion: React.FC = () => {
   const fontsReady = useFontsReady();
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [simTime, setSimTime] = useState<number>(0);
-  const [currentPos, setCurrentPos] = useState<{ x: number; y: number; vx: number; vy: number }>({
-    x: 0,
-    y: 0,
-    vx: 30 * Math.cos((45 * Math.PI) / 180),
-    vy: 30 * Math.sin((45 * Math.PI) / 180),
-  });
+  const [currentPos, setCurrentPos] = useState<Flight>(() => launchFrom(30, 45, 0));
+  const flightRef = useRef(currentPos);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animFrameRef = useRef<number | null>(null);
@@ -69,56 +102,40 @@ export const ProjectileMotion: React.FC = () => {
     (v0y + Math.sqrt(v0y * v0y + 2 * gravity * height)) / gravity;
   const totalRange = v0x * totalFlightTime;
 
-  // Reset simulation
-  const handleReset = useCallback(() => {
-    setIsPlaying(false);
-    setSimTime(0);
-    const r = (angle * Math.PI) / 180;
-    const initVx = velocity * Math.cos(r);
-    const initVy = velocity * Math.sin(r);
-    setCurrentPos({ x: 0, y: height, vx: initVx, vy: initVy });
+  const show = useCallback((flight: Flight) => {
+    flightRef.current = flight;
+    setCurrentPos(flight);
+  }, []);
+
+  const toLaunch = useCallback(() => {
     trajectoryPointsRef.current = [{ x: 0, y: height }];
-  }, [angle, height, velocity]);
+    show(launchFrom(velocity, angle, height));
+  }, [angle, height, show, velocity]);
 
-  // When initial params change while stopped, update starting position
+  const handleReset = () => {
+    setIsPlaying(false);
+    toLaunch();
+  };
+
+  // Before launch, and after landing, a new setting puts the projectile back at the start
   useEffect(() => {
-    if (!isPlaying && simTime === 0) {
-      handleReset();
-    }
-  }, [velocity, angle, height, gravity, airDrag, isPlaying, simTime, handleReset]);
+    if (flightRef.current.t === 0 || flightRef.current.landed) toLaunch();
+  }, [toLaunch, gravity, airDrag]);
 
-  // Simulation step
   const updatePhysics = useCallback(
     (dt: number) => {
-      setCurrentPos((prev) => {
-        if (prev.y < 0 && simTime > 0) {
-          setIsPlaying(false);
-          return { ...prev, y: 0 };
-        }
-
-        const v = Math.hypot(prev.vx, prev.vy);
-        const dragX = -airDrag * v * prev.vx;
-        const dragY = -gravity - airDrag * v * prev.vy;
-
-        const nextVx = prev.vx + dragX * dt;
-        const nextVy = prev.vy + dragY * dt;
-        const nextX = prev.x + nextVx * dt;
-        const nextY = Math.max(0, prev.y + nextVy * dt);
-
-        if (nextY <= 0 && prev.y > 0) {
-          setIsPlaying(false);
-          trajectoryPointsRef.current.push({ x: nextX, y: 0 });
-          return { x: nextX, y: 0, vx: nextVx, vy: 0 };
-        }
-
-        trajectoryPointsRef.current.push({ x: nextX, y: nextY });
-        return { x: nextX, y: nextY, vx: nextVx, vy: nextVy };
-      });
-
-      setSimTime((t) => t + dt);
+      const next = advance(flightRef.current, dt, gravity, airDrag);
+      trajectoryPointsRef.current.push({ x: next.x, y: next.y });
+      show(next);
+      if (next.landed) setIsPlaying(false);
     },
-    [airDrag, gravity, simTime]
+    [airDrag, gravity, show]
   );
+
+  const handlePlay = (play: boolean) => {
+    if (play && currentPos.landed) toLaunch();
+    setIsPlaying(play);
+  };
 
   // Animation Loop
   useEffect(() => {
@@ -297,8 +314,8 @@ export const ProjectileMotion: React.FC = () => {
       }
       actions={
         <>
-          <PlayButton playing={isPlaying} onChange={setIsPlaying} />
-          <Button onClick={handleStepForward} disabled={isPlaying}>
+          <PlayButton playing={isPlaying} onChange={handlePlay} />
+          <Button onClick={handleStepForward} disabled={isPlaying || currentPos.landed}>
             Step
           </Button>
           <Button onClick={handleReset}>Reset</Button>
@@ -319,7 +336,7 @@ export const ProjectileMotion: React.FC = () => {
               value: `${currentPos.vy.toFixed(1).replace('-', '−')} m s⁻¹`,
               swatch: INK.velocity,
             },
-            { label: 'Time', value: `${simTime.toFixed(2)} s` },
+            { label: currentPos.landed ? 'Time of flight' : 'Time', value: `${currentPos.t.toFixed(2)} s` },
             { label: 'Distance', value: `${currentPos.x.toFixed(1)} m` },
             { label: 'Height', value: `${currentPos.y.toFixed(1)} m` },
             { label: 'Peak without drag', value: `${maxApexHeight.toFixed(1)} m` },

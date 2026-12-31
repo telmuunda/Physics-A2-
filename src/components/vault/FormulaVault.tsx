@@ -18,8 +18,6 @@ interface Formula {
   /** One LaTeX string per line. */
   equations: string[];
   symbols: FormulaSymbol[];
-  /** Symbols in the equation that the table does not define, so search still finds them. */
-  alsoContains?: string[];
   /** Maths goes between dollar signs. */
   note: string;
 }
@@ -45,6 +43,7 @@ const FORMULAE: Formula[] = [
     equations: ['\\phi = -\\frac{G M}{r}'],
     symbols: [
       { tex: '\\phi \\text{ or } V_g', typed: ['φ', 'Vg'], meaning: 'Gravitational potential', unit: 'J kg⁻¹' },
+      { tex: 'G', typed: ['G'], meaning: 'Gravitational constant (6.67 × 10⁻¹¹)', unit: 'N m² kg⁻²' },
       { tex: 'M', typed: ['M'], meaning: 'Mass creating the field', unit: 'kg' },
       { tex: 'r', typed: ['r'], meaning: 'Distance from centre of mass', unit: 'm' },
     ],
@@ -58,6 +57,7 @@ const FORMULAE: Formula[] = [
     symbols: [
       { tex: 'T', typed: ['T'], meaning: 'Orbital period', unit: 's' },
       { tex: 'r', typed: ['r'], meaning: 'Orbital radius', unit: 'm' },
+      { tex: 'G', typed: ['G'], meaning: 'Gravitational constant (6.67 × 10⁻¹¹)', unit: 'N m² kg⁻²' },
       { tex: 'M', typed: ['M'], meaning: 'Mass of central body', unit: 'kg' },
     ],
     note: 'Derived by equating the gravitational force $GMm/r^2$ to the centripetal force $mr\\omega^2$, with $\\omega = 2\\pi/T$.',
@@ -81,10 +81,10 @@ const FORMULAE: Formula[] = [
     equations: ['v = \\pm\\omega \\sqrt{x_0^2 - x^2}'],
     symbols: [
       { tex: 'v', typed: ['v'], meaning: 'Velocity', unit: 'm s⁻¹' },
+      { tex: '\\omega', typed: ['ω'], meaning: 'Angular frequency (2πf)', unit: 'rad s⁻¹' },
       { tex: 'x_0', typed: ['x₀'], meaning: 'Amplitude', unit: 'm' },
       { tex: 'x', typed: ['x'], meaning: 'Current displacement', unit: 'm' },
     ],
-    alsoContains: ['ω'],
     note: 'The maximum velocity $v_{\\text{max}} = \\omega x_0$ occurs at the equilibrium position, $x = 0$.',
   },
   {
@@ -106,10 +106,11 @@ const FORMULAE: Formula[] = [
     equations: ['\\langle E_k \\rangle = \\tfrac{1}{2}m\\langle c^2 \\rangle = \\tfrac{3}{2} k T'],
     symbols: [
       { tex: 'E_k', typed: ['Ek'], meaning: 'Mean translational kinetic energy', unit: 'J' },
+      { tex: 'm', typed: ['m'], meaning: 'Mass of one molecule', unit: 'kg' },
+      { tex: '\\langle c^2 \\rangle', typed: ['c', 'c²'], meaning: 'Mean-square speed of the molecules', unit: 'm² s⁻²' },
       { tex: 'k', typed: ['k'], meaning: 'Boltzmann constant (1.38 × 10⁻²³)', unit: 'J K⁻¹' },
       { tex: 'T', typed: ['T'], meaning: 'Thermodynamic temperature', unit: 'K' },
     ],
-    alsoContains: ['m', 'c'],
     note: 'Temperature is a direct measure of the average kinetic energy of the molecules, whatever the gas.',
   },
   {
@@ -120,9 +121,11 @@ const FORMULAE: Formula[] = [
     symbols: [
       { tex: 'x', typed: ['x', 'Q', 'V', 'I'], meaning: 'Charge Q, voltage V or current I at time t', unit: 'C, V, A' },
       { tex: 'x_0', typed: ['x₀'], meaning: 'Initial value', unit: 'C, V, A' },
+      { tex: 't', typed: ['t'], meaning: 'Time since the discharge began', unit: 's' },
+      { tex: 'R', typed: ['R'], meaning: 'Resistance the capacitor discharges through', unit: 'Ω' },
+      { tex: 'C', typed: ['C'], meaning: 'Capacitance', unit: 'F' },
       { tex: 'RC', typed: ['RC', 'τ'], meaning: 'Time constant τ', unit: 's' },
     ],
-    alsoContains: ['t', 'R', 'C'],
     note: 'Taking natural logs gives $\\ln V = \\ln V_0 - t/RC$, so a graph of $\\ln V$ against $t$ is a straight line of gradient $-1/RC$.',
   },
   {
@@ -150,9 +153,9 @@ const FORMULAE: Formula[] = [
       { tex: 'B', typed: ['B'], meaning: 'Magnetic flux density', unit: 'T' },
       { tex: 'A', typed: ['A'], meaning: 'Area of each turn', unit: 'm²' },
       { tex: 'N', typed: ['N'], meaning: 'Number of turns', unit: 'no unit' },
+      { tex: '\\omega', typed: ['ω'], meaning: 'Angular speed of the coil (2πf)', unit: 'rad s⁻¹' },
       { tex: 'f', typed: ['f'], meaning: 'Frequency of rotation', unit: 'Hz' },
     ],
-    alsoContains: ['ω'],
     note: 'The instantaneous e.m.f. is $E = E_0 \\sin \\omega t$ and the flux linkage is $BAN \\cos \\omega t$, so they are 90° out of phase.',
   },
   {
@@ -162,10 +165,14 @@ const FORMULAE: Formula[] = [
     equations: ['h f = \\Phi + \\tfrac{1}{2}m v_{\\text{max}}^2', 'h f = \\Phi + e V_s'],
     symbols: [
       { tex: 'hf', typed: ['hf'], meaning: 'Incident photon energy', unit: 'J' },
+      { tex: 'h', typed: ['h'], meaning: 'Planck constant (6.63 × 10⁻³⁴)', unit: 'J s' },
+      { tex: 'f', typed: ['f'], meaning: 'Frequency of the incident light', unit: 'Hz' },
       { tex: '\\Phi', typed: ['Φ'], meaning: 'Work function energy', unit: 'J' },
+      { tex: 'm', typed: ['m'], meaning: 'Mass of an electron (9.11 × 10⁻³¹)', unit: 'kg' },
+      { tex: 'v_{\\text{max}}', typed: ['vmax'], meaning: 'Maximum speed of the emitted electrons', unit: 'm s⁻¹' },
+      { tex: 'e', typed: ['e'], meaning: 'Elementary charge (1.60 × 10⁻¹⁹)', unit: 'C' },
       { tex: 'V_s', typed: ['Vs'], meaning: 'Stopping potential', unit: 'V' },
     ],
-    alsoContains: ['h', 'f', 'm', 'e', 'vmax'],
     note: 'A graph of $V_s$ against $f$ is a straight line with gradient $h/e$ and $x$‑intercept equal to the threshold frequency $f_0$.',
   },
   {
@@ -177,8 +184,9 @@ const FORMULAE: Formula[] = [
       { tex: 'A', typed: ['A'], meaning: 'Activity', unit: 'Bq (s⁻¹)' },
       { tex: '\\lambda', typed: ['λ'], meaning: 'Decay constant (ln 2 ÷ half-life)', unit: 's⁻¹' },
       { tex: 'N', typed: ['N'], meaning: 'Number of undecayed nuclei remaining', unit: 'no unit' },
+      { tex: 'N_0', typed: ['N₀'], meaning: 'Number of undecayed nuclei at the start', unit: 'no unit' },
+      { tex: 't', typed: ['t'], meaning: 'Time since the start', unit: 's' },
     ],
-    alsoContains: ['t', 'N₀'],
     note: 'Convert the half-life to seconds before calculating an activity in becquerels (Bq).',
   },
   {
@@ -188,9 +196,9 @@ const FORMULAE: Formula[] = [
     equations: ['\\alpha = \\frac{I_r}{I_0} = \\frac{(Z_2 - Z_1)^2}{(Z_2 + Z_1)^2}'],
     symbols: [
       { tex: '\\alpha', typed: ['α'], meaning: 'Fraction of intensity reflected', unit: 'no unit' },
+      { tex: 'I_r,\\; I_0', typed: ['Ir', 'I₀'], meaning: 'Reflected and incident intensities', unit: 'W m⁻²' },
       { tex: 'Z_1,\\; Z_2', typed: ['Z', 'Z₁', 'Z₂'], meaning: 'Acoustic impedances (Z = ρc)', unit: 'kg m⁻² s⁻¹' },
     ],
-    alsoContains: ['Ir', 'I₀'],
     note: 'This is why coupling gel is needed. Between air $(Z = 430)$ and skin $(Z = 1.6 \\times 10^6)$, about 99.9% of the intensity is reflected without it.',
   },
   {
@@ -202,8 +210,10 @@ const FORMULAE: Formula[] = [
       { tex: 'v', typed: ['v'], meaning: 'Recession velocity of galaxy', unit: 'm s⁻¹' },
       { tex: 'H_0', typed: ['H₀'], meaning: 'Hubble constant (about 2.4 × 10⁻¹⁸)', unit: 's⁻¹' },
       { tex: 'd', typed: ['d'], meaning: 'Distance to galaxy', unit: 'm' },
+      { tex: '\\Delta\\lambda', typed: ['Δλ'], meaning: 'Increase in wavelength', unit: 'm' },
+      { tex: '\\lambda', typed: ['λ'], meaning: 'Wavelength emitted by the source', unit: 'm' },
+      { tex: 'c', typed: ['c'], meaning: 'Speed of light in free space (3.00 × 10⁸)', unit: 'm s⁻¹' },
     ],
-    alsoContains: ['λ', 'Δλ', 'c'],
     note: '$1/H_0$ gives an estimate of the age of the Universe, assuming a constant rate of expansion.',
   },
   {
@@ -240,7 +250,7 @@ function findFormulae(items: Formula[], search: string) {
   if (!query) return items;
   if (query.length <= 2) {
     const bySymbol = items.filter((f) =>
-      [...f.symbols.flatMap((s) => s.typed), ...(f.alsoContains ?? [])].some((typed) => fold(typed) === query)
+      f.symbols.some((s) => s.typed.some((typed) => fold(typed) === query))
     );
     if (bySymbol.length > 0) return bySymbol;
   }

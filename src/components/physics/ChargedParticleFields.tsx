@@ -30,6 +30,32 @@ function drawCross({ ctx, k }: CanvasView, x: number, y: number) {
   ctx.stroke();
 }
 
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** What it ran into, if it did not get through the selector. */
+  stoppedBy?: 'positive plate' | 'negative plate' | 'wall';
+}
+
+/** Inside faces of the velocity selector, in canvas units. The slit is open from 210 to 240. */
+const SELECTOR = { left: 120, right: 640, wall: 10, top: 120, bottom: 330, middle: 225, halfSlit: 15 };
+const PARTICLE_RADIUS = 8;
+
+/** Stops a particle at the surface of a plate, or of a wall if it misses the slit. */
+function stopAtSelector(from: Particle, to: Particle): Particle {
+  const { left, right, wall, top, bottom, middle, halfSlit } = SELECTOR;
+  const r = PARTICLE_RADIUS;
+  if (from.x < left || from.x > right + wall) return to;
+  if (to.y - r <= top) return { ...to, y: top + r, stoppedBy: 'positive plate' };
+  if (to.y + r >= bottom) return { ...to, y: bottom - r, stoppedBy: 'negative plate' };
+  const inSlit = Math.abs(to.y - middle) <= halfSlit - r / 2;
+  if (to.x + r >= right && to.x - r <= right + wall && !inSlit) return { ...to, x: Math.min(to.x, right - r), stoppedBy: 'wall' };
+  if (to.vx < 0 && to.x - r <= left && !inSlit) return { ...to, x: left + r, stoppedBy: 'wall' };
+  return to;
+}
+
 export const ChargedParticleFields: React.FC = () => {
   const [mode, setMode] = useState<'velocity_selector' | 'magnetic_circle'>('velocity_selector');
   const [chargeType, setChargeType] = useState<'+' | '-'>('+');
@@ -41,7 +67,7 @@ export const ChargedParticleFields: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState<boolean>(startsPlaying);
 
   // Particle state: x, y, vx, vy
-  const [pos, setPos] = useState<{ x: number; y: number; vx: number; vy: number }>({
+  const [pos, setPos] = useState<Particle>({
     x: 40,
     y: 225,
     vx: 40,
@@ -84,42 +110,25 @@ export const ChargedParticleFields: React.FC = () => {
       lastTime = time;
 
       setPos((prev) => {
+        if (prev.stoppedBy) return prev;
         const q = chargeType === '+' ? 1.0 : -1.0;
         const m = Math.max(0.2, particleMass);
 
-        let nextVx = prev.vx;
-        let nextVy = prev.vy;
-
-        if (mode === 'velocity_selector') {
-          // In velocity selector region: x between 120 and 640
-          if (prev.x >= 120 && prev.x <= 640) {
-            // E-field is downward (+y)
-            const FE_y = q * eField; // Downward for +q, Upward for -q
-
-            // B-field is into page (+z)
-            // Magnetic force F_B = q(v x B)
-            // v = (vx, vy, 0), B = (0, 0, B)
-            // v x B = (vy*B - 0, 0 - vx*B, 0) = (vy*B, -vx*B)
-            // For +q with vx > 0: FB_y = -q * vx * B (Upward)
-            const FB_x = q * prev.vy * bField;
-            const FB_y = -q * prev.vx * bField;
-
-            nextVx += (FB_x / (m * 2)) * dt;
-            nextVy += ((FE_y + FB_y) / (m * 2)) * dt;
-          }
-        } else {
-          // Pure magnetic circle region: x in [80, 720], y in [50, 400]
-          if (prev.x >= 80 && prev.x <= 720 && prev.y >= 50 && prev.y <= 420) {
-            // The force is always perpendicular to v, so turn the velocity through
-            // qB/m x dt. Adding a x dt instead would speed the particle up.
-            const turn = ((q * bField) / m) * dt;
-            nextVx = prev.vx * Math.cos(turn) + prev.vy * Math.sin(turn);
-            nextVy = prev.vy * Math.cos(turn) - prev.vx * Math.sin(turn);
-          }
-        }
+        // Under a magnetic force the velocity turns through qB/m x dt. With an electric field as well, it
+        // turns about the velocity E/B at which the two forces cancel. The selector uses twice the mass.
+        const inSelector = mode === 'velocity_selector';
+        const inField = inSelector
+          ? prev.x >= SELECTOR.left && prev.x <= SELECTOR.right
+          : prev.x >= 80 && prev.x <= 720 && prev.y >= 50 && prev.y <= 420;
+        const steady = inSelector ? eField / bField : 0;
+        const turn = inField ? ((q * bField) / (inSelector ? 2 * m : m)) * dt : 0;
+        const nextVx = steady + (prev.vx - steady) * Math.cos(turn) + prev.vy * Math.sin(turn);
+        const nextVy = prev.vy * Math.cos(turn) - (prev.vx - steady) * Math.sin(turn);
 
         const nextX = prev.x + nextVx * dt;
         const nextY = prev.y + nextVy * dt;
+
+        const next = { x: nextX, y: nextY, vx: nextVx, vy: nextVy };
 
         trailRef.current.push({ x: nextX, y: nextY });
         if (trailRef.current.length > 500) trailRef.current.shift();
@@ -130,7 +139,7 @@ export const ChargedParticleFields: React.FC = () => {
           return prev;
         }
 
-        return { x: nextX, y: nextY, vx: nextVx, vy: nextVy };
+        return mode === 'velocity_selector' ? stopAtSelector(prev, next) : next;
       });
 
       animId = requestAnimationFrame(loop);
@@ -139,6 +148,13 @@ export const ChargedParticleFields: React.FC = () => {
     animId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animId);
   }, [bField, chargeType, eField, handleReset, isPlaying, mode, particleMass]);
+
+  // Leave a stopped particle in view for a moment, then fire the next one
+  useEffect(() => {
+    if (!pos.stoppedBy || !isPlaying) return;
+    const timer = setTimeout(handleReset, 1500);
+    return () => clearTimeout(timer);
+  }, [handleReset, isPlaying, pos.stoppedBy]);
 
   // Radius in magnetic field: r = mv / (Bq), with q = 1
   const orbitRadius = (particleMass * velocity) / bField;
@@ -158,10 +174,7 @@ export const ChargedParticleFields: React.FC = () => {
     let toCanvas = (p: { x: number; y: number }) => p;
 
     if (mode === 'velocity_selector') {
-      const left = 120;
-      const right = 640;
-      const top = 120;
-      const bottom = 330;
+      const { left, right, top, bottom } = SELECTOR;
 
       // Uniform electric field, positive plate to negative plate
       ctx.globalAlpha = 0.45;
@@ -254,7 +267,7 @@ export const ChargedParticleFields: React.FC = () => {
     const along = { x: pos.vx / speed, y: pos.vy / speed };
 
     if (mode === 'velocity_selector') {
-      if (pos.x >= 120 && pos.x <= 640) {
+      if (!pos.stoppedBy && pos.x >= SELECTOR.left && pos.x <= SELECTOR.right) {
         // Both forces share one scale, so equal arrows mean equal forces
         const electric = eField;
         const magnetic = Math.abs(pos.vx * bField);
@@ -285,12 +298,14 @@ export const ChargedParticleFields: React.FC = () => {
     }
 
     const vLength = Math.min(130, Math.max(24, speed * 0.6 * vectorScale));
-    drawVector(view, at, { x: at.x + along.x * vLength, y: at.y + along.y * vLength }, {
-      color: INK.velocity,
-      label: 'v',
-      labelOffset: { x: along.x * 14 * bold, y: along.y * 14 * bold },
-      labelAlign: 'center',
-    });
+    if (!pos.stoppedBy) {
+      drawVector(view, at, { x: at.x + along.x * vLength, y: at.y + along.y * vLength }, {
+        color: INK.velocity,
+        label: 'v',
+        labelOffset: { x: along.x * 14 * bold, y: along.y * 14 * bold },
+        labelAlign: 'center',
+      });
+    }
 
     // The particle, with its sign
     const r = 8 * bold;
@@ -316,9 +331,13 @@ export const ChargedParticleFields: React.FC = () => {
 
   const isSelector = mode === 'velocity_selector';
   const balanced = Math.abs(velocity - vSelected) < 2;
-  const result = balanced
-    ? 'Balanced: goes straight through'
-    : `Deflected: ${vSelected > velocity ? 'electric' : 'magnetic'} force is larger`;
+  const result = pos.stoppedBy
+    ? `Deflected: hits the ${pos.stoppedBy}`
+    : balanced
+      ? 'Balanced: goes straight through'
+      : pos.x > SELECTOR.right
+        ? 'Deflected a little: still fits through the slit'
+        : `Deflected: ${vSelected > velocity ? 'electric' : 'magnetic'} force is larger`;
 
   return (
     <SimLayout

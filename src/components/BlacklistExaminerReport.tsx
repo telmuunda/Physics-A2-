@@ -140,7 +140,7 @@ const MISTAKES: Mistake[] = [
     earns:
       'The number of decimal places in ln(x) must equal the number of significant figures in x, or one more. If V = 8.8 (2 s.f.), ln(V) must be 2.18 (2 d.p.) or 2.175 (3 d.p.).',
     reason:
-      'The integer part of a logarithm gives the order of magnitude, so the significant figures are in the decimal part.',
+      'A small change in V changes ln(V) by about ΔV / V. Changing 8.8 by 0.1 changes its logarithm by about 0.01, so the second decimal place is the last one that V can fix.',
   },
   {
     id: 'p12',

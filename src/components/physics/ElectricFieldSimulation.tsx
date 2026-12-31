@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { MathTex } from '../MathTex';
 import { Button, Check, Choice, Note, PlayButton, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
@@ -58,6 +58,8 @@ export const ElectricFieldSimulation: React.FC = () => {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggedChargeIdRef = useRef<string | null>(null);
+  /** Where a press on empty space began. It adds a charge only if it ends there: a swipe scrolls the page. */
+  const pressRef = useRef<{ x: number; y: number } | null>(null);
   const fontsReady = useFontsReady();
 
   const arrange = (layout: PointCharge[]) => {
@@ -89,37 +91,66 @@ export const ElectricFieldSimulation: React.FC = () => {
     setIsSimulatingParticles(true);
   };
 
-  const pointerPosition = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+  const pointerPosition = (canvas: HTMLCanvasElement, point: { clientX: number; clientY: number }) => {
+    const rect = canvas.getBoundingClientRect();
     return {
-      x: ((e.clientX - rect.left) / rect.width) * W,
-      y: ((e.clientY - rect.top) / rect.height) * H,
+      x: ((point.clientX - rect.left) / rect.width) * W,
+      y: ((point.clientY - rect.top) / rect.height) * H,
       k: Math.max(1, W / rect.width),
     };
   };
 
+  const chargeAt = useCallback(
+    (canvas: HTMLCanvasElement, point: { clientX: number; clientY: number }) => {
+      const { x, y, k } = pointerPosition(canvas, point);
+      return charges.find((c) => Math.hypot(c.x - x, c.y - y) < 22 * k);
+    },
+    [charges]
+  );
+
+  // A touch that starts on a charge drags it. Anywhere else the browser is free to scroll.
+  // React's own touch handlers cannot stop a scroll, so this one is added by hand.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const holdPage = (e: TouchEvent) => {
+      if (e.touches.length === 1 && chargeAt(canvas, e.touches[0])) e.preventDefault();
+    };
+    canvas.addEventListener('touchstart', holdPage, { passive: false });
+    return () => canvas.removeEventListener('touchstart', holdPage);
+  }, [chargeAt]);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const { x, y, k } = pointerPosition(e);
-    const hit = charges.find((c) => Math.hypot(c.x - x, c.y - y) < 22 * k);
+    const hit = chargeAt(e.currentTarget, e);
     if (hit) {
       draggedChargeIdRef.current = hit.id;
       e.currentTarget.setPointerCapture(e.pointerId);
     } else {
-      placeCharge(x, y);
+      pressRef.current = { x: e.clientX, y: e.clientY };
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const id = draggedChargeIdRef.current;
     if (!id) return;
-    const point = pointerPosition(e);
+    const point = pointerPosition(e.currentTarget, e);
     const x = Math.min(W - 16, Math.max(16, point.x));
     const y = Math.min(H - 16, Math.max(16, point.y));
     setCharges((prev) => prev.map((c) => (c.id === id ? { ...c, x, y } : c)));
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const press = pressRef.current;
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 10) {
+      const { x, y } = pointerPosition(e.currentTarget, e);
+      placeCharge(x, y);
+    }
+    handlePointerCancel();
+  };
+
+  const handlePointerCancel = () => {
     draggedChargeIdRef.current = null;
+    pressRef.current = null;
   };
 
   // Physics animation loop for test charges
@@ -303,8 +334,8 @@ export const ElectricFieldSimulation: React.FC = () => {
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className="cursor-crosshair touch-none"
+          onPointerCancel={handlePointerCancel}
+          className="cursor-crosshair"
           label={`Electric field of ${positives} positive and ${negatives} negative charges, with arrows pointing away from positive charges and towards negative ones.`}
         />
       }
