@@ -173,6 +173,29 @@ export const SearchField: React.FC<{
   );
 };
 
+/** Ruled lines like the answer space on an exam paper. They scroll with the text. */
+const RULED_LINES: React.CSSProperties = {
+  lineHeight: '2.25rem',
+  backgroundImage:
+    'linear-gradient(to bottom, transparent 1.8rem, var(--color-rule) 0 calc(1.8rem + 1px), transparent 0)',
+  backgroundSize: '100% 2.25rem',
+  backgroundAttachment: 'local',
+};
+
+/** Where the student writes, in pen blue. Give it a visible <label>. */
+export const AnswerBox = React.forwardRef<
+  HTMLTextAreaElement,
+  Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'className' | 'style'>
+>((props, ref) => (
+  <textarea
+    ref={ref}
+    style={RULED_LINES}
+    className="block w-full resize-y rounded-md border border-edge bg-paper px-3 text-base text-pen"
+    {...props}
+  />
+));
+AnswerBox.displayName = 'AnswerBox';
+
 /** On/off setting, such as showing a line on a graph. `swatch` keys it to a colour on the canvas. */
 export const Check: React.FC<{
   label: React.ReactNode;
