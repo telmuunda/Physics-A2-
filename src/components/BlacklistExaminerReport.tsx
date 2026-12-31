@@ -1,289 +1,297 @@
-import React, { useState } from 'react';
-import { AlertOctagon, CheckCircle2, XCircle, Search, Filter } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Check as Tick, X as Cross } from 'lucide-react';
+import { Button, Choice, PageHeader, SearchField, Sheet } from './ui';
 
-interface PitfallItem {
+interface Mistake {
   id: string;
-  paper: 'Paper 4' | 'Paper 5' | 'Both';
+  paper: 'Paper 4' | 'Paper 5';
   topic: string;
-  trap: string;
-  fatalError: string;
-  exactMarkSchemeFix: string;
-  whyExaminerRejects: string;
+  title: string;
+  /** What students write, word for word. */
+  wrote?: string[];
+  /** What students do, when the mistake is not a form of words. */
+  did?: string;
+  earns: string;
+  reason: string;
 }
 
-const PITFALLS: PitfallItem[] = [
+const MISTAKES: Mistake[] = [
   {
     id: 'p1',
     paper: 'Paper 4',
     topic: 'Gravitational Fields',
-    trap: 'Definition of Gravitational Potential',
-    fatalError: 'Writing "Work done to move a mass from infinity"',
-    exactMarkSchemeFix: 'Work done per unit mass in bringing a small test mass from infinity to the point.',
-    whyExaminerRejects:
-      'Missing "per unit mass" is an automatic 0. Gravitational potential is an intensive property per kilogram, whereas potential energy depends on mass.',
+    title: 'Definition of gravitational potential',
+    wrote: ['Work done to move a mass from infinity'],
+    earns: 'Work done per unit mass in bringing a small test mass from infinity to the point.',
+    reason:
+      'Without “per unit mass” there is no mark. Potential is a property of the field per kilogram, whereas potential energy depends on the mass.',
   },
   {
     id: 'p2',
     paper: 'Paper 4',
     topic: 'Gravitational Fields',
-    trap: 'Why Potential is Always Negative',
-    fatalError: 'Writing "Because gravity pulls objects down"',
-    exactMarkSchemeFix:
-      'Gravitational potential is defined to be zero at infinity. Because gravitational forces are attractive, work is done by the field / energy is released as mass approaches from infinity, making potential negative.',
-    whyExaminerRejects:
-      'Must mention two essential criteria: (1) Reference point of zero potential is at infinity, and (2) Gravitational force is attractive so work is done by the field.',
+    title: 'Why potential is always negative',
+    wrote: ['Because gravity pulls objects down'],
+    earns:
+      'Gravitational potential is defined to be zero at infinity. Because gravitational forces are attractive, work is done by the field (energy is released) as a mass approaches from infinity, making the potential negative.',
+    reason:
+      'Two points are needed: the zero of potential is at infinity, and the force is attractive, so work is done by the field.',
   },
   {
     id: 'p3',
     paper: 'Paper 4',
     topic: 'Oscillations',
-    trap: 'Condition for Simple Harmonic Motion',
-    fatalError: 'Writing "Force is proportional to displacement" or "Acceleration is proportional to distance"',
-    exactMarkSchemeFix:
+    title: 'Condition for simple harmonic motion',
+    wrote: ['Force is proportional to displacement', 'Acceleration is proportional to distance'],
+    earns:
       'Acceleration is directly proportional to displacement from a fixed point and is always directed towards that fixed point (or in the opposite direction to displacement).',
-    whyExaminerRejects:
-      'Using "distance" instead of "displacement" loses the mark because displacement is a vector quantity. Also omitting "directly" or omitting the direction loses the second mark.',
+    reason:
+      '“Distance” loses the mark because displacement is a vector. Leaving out “directly” or the direction loses the second mark.',
   },
   {
     id: 'p4',
     paper: 'Paper 4',
     topic: 'Thermal Physics',
-    trap: 'Internal Energy Definition',
-    fatalError: 'Writing "Total kinetic and potential energy of all particles"',
-    exactMarkSchemeFix:
-      'Sum of the random distribution of kinetic and potential energies associated with the molecules / atoms of the system.',
-    whyExaminerRejects:
-      'The word "random" is mandatory in Cambridge mark schemes to distinguish microscopic internal thermal energy from bulk macroscopic kinetic energy.',
+    title: 'Definition of internal energy',
+    wrote: ['Total kinetic and potential energy of all particles'],
+    earns:
+      'Sum of the random distribution of kinetic and potential energies associated with the molecules or atoms of the system.',
+    reason:
+      '“Random” is required. It separates the internal energy of the molecules from the kinetic energy of the whole object moving.',
   },
   {
     id: 'p5',
     paper: 'Paper 4',
     topic: 'Electromagnetic Induction',
-    trap: "Faraday's Law",
-    fatalError: 'Writing "Induced emf is proportional to rate of change of magnetic flux"',
-    exactMarkSchemeFix:
-      'The magnitude of induced e.m.f. is directly proportional to the rate of change of magnetic flux linkage.',
-    whyExaminerRejects:
-      'Must be "magnetic flux linkage" for a coil of N turns (NΦ), not just magnetic flux (Φ). Also must state "rate of change", not "change".',
+    title: 'Faraday’s law',
+    wrote: ['Induced emf is proportional to rate of change of magnetic flux'],
+    earns:
+      'The magnitude of the induced e.m.f. is directly proportional to the rate of change of magnetic flux linkage.',
+    reason:
+      'For a coil of N turns it must be flux linkage (NΦ), not just flux (Φ). It must also say “rate of change”, not “change”.',
   },
   {
     id: 'p6',
     paper: 'Paper 4',
     topic: 'Electromagnetic Induction',
-    trap: "Lenz's Law",
-    fatalError: 'Writing "Induced current opposes the magnetic field"',
-    exactMarkSchemeFix:
-      'The direction of the induced e.m.f. or current is such as to oppose the change producing it.',
-    whyExaminerRejects:
-      'It opposes the CHANGE causing it, not the field itself! (e.g. if an external field is decreasing, Lenz law induces a field in the same direction to oppose the decrease).',
+    title: 'Lenz’s law',
+    wrote: ['Induced current opposes the magnetic field'],
+    earns: 'The direction of the induced e.m.f. or current is such as to oppose the change producing it.',
+    reason:
+      'It opposes the change, not the field itself. If an external field is decreasing, the induced field is in the same direction as it, to oppose the decrease.',
   },
   {
     id: 'p7',
     paper: 'Paper 4',
     topic: 'Quantum Physics',
-    trap: 'Work Function Energy',
-    fatalError: 'Writing "Energy needed to emit an electron from a metal"',
-    exactMarkSchemeFix:
-      'The minimum photon energy required to release an electron from the surface of a metal.',
-    whyExaminerRejects:
-      'Must include both "minimum" and "from the surface". Electrons inside the metal bulk require more energy due to collisions.',
+    title: 'Work function energy',
+    wrote: ['Energy needed to emit an electron from a metal'],
+    earns: 'The minimum photon energy required to release an electron from the surface of a metal.',
+    reason:
+      'Both “minimum” and “from the surface” are needed. Electrons deeper in the metal require more energy because of collisions.',
   },
   {
     id: 'p8',
     paper: 'Paper 4',
     topic: 'Nuclear Physics',
-    trap: 'Binding Energy of a Nucleus',
-    fatalError: 'Writing "Energy that holds the nucleus together" or "Energy in the nuclear bonds"',
-    exactMarkSchemeFix:
+    title: 'Binding energy of a nucleus',
+    wrote: ['Energy that holds the nucleus together', 'Energy in the nuclear bonds'],
+    earns:
       'The minimum energy required to completely separate all the constituent nucleons of a nucleus to infinity.',
-    whyExaminerRejects:
-      'Casual phrasing is rejected. Binding energy must be defined by the work required to separate all constituent nucleons to infinity.',
+    reason: 'Define it by the work required to separate all the nucleons to infinity. Casual phrasing is not accepted.',
   },
   {
     id: 'p9',
     paper: 'Paper 4',
     topic: 'Nuclear Physics',
-    trap: 'Decay Constant vs Activity',
-    fatalError: 'Defining decay constant as "the rate of decay of a radioactive substance"',
-    exactMarkSchemeFix:
+    title: 'Decay constant and activity',
+    wrote: ['Decay constant is the rate of decay of a radioactive substance'],
+    earns:
       'Decay constant (λ) is the probability per unit time of the decay of a given nucleus. Activity (A) is the rate of decay (decays per unit time).',
-    whyExaminerRejects:
-      'Confusing decay constant with activity is the #1 mistake in A2 Nuclear Physics. λ is probability per unit time (s⁻¹); Activity is dN/dt (Bq).',
+    reason: 'These are different quantities: λ is a probability per unit time (s⁻¹), and activity is dN/dt (Bq).',
   },
   {
     id: 'p10',
     paper: 'Paper 5',
     topic: 'Question 1: Planning',
-    trap: 'Safety Considerations (1 Mark)',
-    fatalError: 'Writing "Wear a lab coat and tie hair back" or "Be careful when handling weights"',
-    exactMarkSchemeFix:
-      'Must state: Specific Hazard -> Specific Risk -> Specific Precaution. E.g., "Wire under high tension (hazard) -> could snap and strike eye (risk) -> wear safety goggles and place protective screen around weights (precaution)".',
-    whyExaminerRejects:
-      'Examiners explicitly state in reports: general laboratory safety rules earn 0 marks. Safety precautions must address the specific hazards of the experimental setup.',
+    title: 'Safety (1 mark)',
+    wrote: ['Wear a lab coat and tie hair back', 'Be careful when handling weights'],
+    earns:
+      'State the specific hazard, the risk it causes and a precaution against it: “The wire is under high tension (hazard) and could snap and strike an eye (risk), so wear safety goggles and place a protective screen around the weights (precaution).”',
+    reason: 'General laboratory rules earn no marks. The precaution must deal with a hazard of this experiment.',
   },
   {
     id: 'p11',
     paper: 'Paper 5',
     topic: 'Question 1: Planning',
-    trap: 'Controlled Variables',
-    fatalError: 'Listing variables without stating HOW they are kept constant',
-    exactMarkSchemeFix:
-      'Name variable AND give exact physical method: "Keep length of wire L constant by clamping triangular wooden bridges at marked positions on the bench and measuring with a metre rule".',
-    whyExaminerRejects:
-      'Merely writing "keep temperature constant" or "keep length constant" receives 0 marks. You must specify the method or instrument used to maintain it.',
-  },
-  {
-    id: 'p12',
-    paper: 'Paper 5',
-    topic: 'Question 2: Graphing',
-    trap: 'Gradient Triangle Rule',
-    fatalError: 'Using plotted data points in the calculation or drawing a small triangle',
-    exactMarkSchemeFix:
-      'Draw a gradient triangle where hypotenuse / base spans at least 50% of the drawn straight line, and read coordinates directly from grid line intersections on the line.',
-    whyExaminerRejects:
-      'If coordinates are taken from data points that do not lie precisely on the line of best fit, the gradient mark is immediately withheld.',
+    title: 'Controlled variables',
+    did: 'Listing variables without saying how they are kept constant.',
+    earns:
+      'Name the variable and give the physical method: “Keep the length L of the wire constant by clamping triangular wooden bridges at marked positions on the bench and measuring with a metre rule.”',
+    reason:
+      '“Keep temperature constant” or “keep length constant” alone earns no marks. Give the method or instrument that keeps it constant.',
   },
   {
     id: 'p13',
     paper: 'Paper 5',
-    topic: 'Question 2: Table & Significant Figures',
-    trap: 'Significant Figures in Logarithmic Columns',
-    fatalError: 'Giving ln(V) to 2 significant figures when V was 2 significant figures',
-    exactMarkSchemeFix:
-      'The number of decimal places in ln(x) must equal the number of significant figures in raw x (or +1). If V = 8.8 (2 s.f.), ln(V) must be 2.18 (2 d.p.) or 2.175 (3 d.p.).',
-    whyExaminerRejects:
-      'Mathematical convention: the integer part of a logarithm is the order of magnitude; significant figures are contained in the decimal mantissa.',
+    topic: 'Question 2: Table',
+    title: 'Significant figures in logarithm columns',
+    did: 'Giving ln(V) to 2 significant figures because V was given to 2 significant figures.',
+    earns:
+      'The number of decimal places in ln(x) must equal the number of significant figures in x, or one more. If V = 8.8 (2 s.f.), ln(V) must be 2.18 (2 d.p.) or 2.175 (3 d.p.).',
+    reason:
+      'The integer part of a logarithm gives the order of magnitude, so the significant figures are in the decimal part.',
+  },
+  {
+    id: 'p12',
+    paper: 'Paper 5',
+    topic: 'Question 2: Graph',
+    title: 'Gradient triangle',
+    did: 'Using plotted data points in the calculation, or drawing a small triangle.',
+    earns:
+      'Draw a triangle that spans at least 50% of the straight line you drew, and read its coordinates where the line crosses the grid.',
+    reason: 'Data points that do not lie exactly on the line of best fit lose the gradient mark.',
   },
   {
     id: 'p14',
     paper: 'Paper 5',
-    topic: 'Question 2: Worst Acceptable Line',
-    trap: 'Drawing the Worst Acceptable Line (WAL)',
-    fatalError: 'Drawing a random second line or missing an error bar',
-    exactMarkSchemeFix:
-      'WAL must be either the steepest or shallowest straight line that passes through ALL error bars from the top of the first to the bottom of the last, clearly labeled "WAL".',
-    whyExaminerRejects:
-      'If the line fails to pass through even one error bar, or if it is drawn as a curve, the WAL mark and uncertainty in gradient marks are lost.',
+    topic: 'Question 2: Graph',
+    title: 'Worst acceptable line',
+    did: 'Drawing a second line at random, or one that misses an error bar.',
+    earns:
+      'Draw the steepest or shallowest straight line that passes through all the error bars, from the top of the first to the bottom of the last, and label it “WAL”.',
+    reason:
+      'If the line misses even one error bar, or is drawn as a curve, you lose the mark for the line and the mark for the uncertainty in the gradient.',
   },
 ];
 
-export const BlacklistExaminerReport: React.FC = () => {
-  const [selectedPaper, setSelectedPaper] = useState<string>('All');
-  const [search, setSearch] = useState<string>('');
+const PAPERS = ['Paper 4', 'Paper 5'] as const;
+type Filter = 'All' | (typeof PAPERS)[number];
 
-  const filtered = PITFALLS.filter((p) => {
-    const matchesPaper = selectedPaper === 'All' || p.paper === selectedPaper || p.paper === 'Both';
-    const matchesSearch =
-      p.topic.toLowerCase().includes(search.toLowerCase()) ||
-      p.trap.toLowerCase().includes(search.toLowerCase()) ||
-      p.fatalError.toLowerCase().includes(search.toLowerCase());
-    return matchesPaper && matchesSearch;
-  });
+/** Curly and straight quotes match each other, and search ignores case. */
+const plain = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+
+const searchText = (m: Mistake) =>
+  plain([m.paper, m.topic, m.title, ...(m.wrote ?? []), m.did ?? '', m.earns, m.reason].join(' '));
+
+const groupByTopic = (items: Mistake[]) => {
+  const groups = new Map<string, Mistake[]>();
+  for (const item of items) groups.set(item.topic, [...(groups.get(item.topic) ?? []), item]);
+  return [...groups];
+};
+
+const Entry: React.FC<{ item: Mistake }> = ({ item }) => (
+  <li className="py-6 first:pt-0 last:pb-0">
+    <h4 className="font-semibold">{item.title}</h4>
+    <div className="mt-3 grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-3">
+      <Cross aria-hidden="true" strokeWidth={2.75} className="mt-1 size-5 text-marker" />
+      {item.wrote ? (
+        <p className="font-serif text-lg text-pen">
+          <span className="sr-only">Loses the mark: </span>
+          {item.wrote.map((quote, i) => (
+            <React.Fragment key={quote}>
+              {i > 0 && <span className="font-sans text-base text-pencil"> or </span>}“{quote}”
+            </React.Fragment>
+          ))}
+        </p>
+      ) : (
+        <p className="font-serif text-lg">
+          <span className="sr-only">Loses the mark: </span>
+          {item.did}
+        </p>
+      )}
+      <Tick aria-hidden="true" strokeWidth={2.75} className="mt-1 size-5 text-tick" />
+      <p className="font-serif text-lg">
+        <span className="sr-only">Earns the mark: </span>
+        {item.earns}
+      </p>
+      <p className="col-start-2 max-w-[65ch] text-pencil">{item.reason}</p>
+    </div>
+  </li>
+);
+
+export const BlacklistExaminerReport: React.FC = () => {
+  const [paper, setPaper] = useState<Filter>('All');
+  const [search, setSearch] = useState('');
+
+  const found = useMemo(() => {
+    const query = plain(search.trim());
+    return MISTAKES.filter((m) => (paper === 'All' || m.paper === paper) && searchText(m).includes(query));
+  }, [paper, search]);
+
+  const clear = () => {
+    setPaper('All');
+    setSearch('');
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl border border-slate-800 bg-slate-900/60">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span>CIE 9702 Examiner Reports Compilation</span>
-            <span aria-hidden="true">·</span>
-            <span>2018 - 2024 Past Papers</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-rose-400 font-mono">The Blacklist</span>
-          </div>
-          <h2 className="text-lg font-bold text-white tracking-tight mt-1">
-            Top 14 Examiner Pitfalls (Why Students Miss 90+)
-          </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            A comprehensive breakdown of fatal mistakes, vague phrasings, and common misconceptions that cost students marks in Paper 4 and Paper 5, directly excerpted from Cambridge Principal Examiner Reports.
-          </p>
-        </div>
+    <div>
+      <PageHeader title="Common mistakes">
+        Answers that sound right but lose marks. The cross shows what students write or do, the tick shows what earns the
+        mark, and the reason is underneath.
+      </PageHeader>
 
-        <div className="flex items-center gap-3 bg-slate-950 p-3 rounded-lg border border-slate-800 shrink-0">
-          <AlertOctagon className="w-6 h-6 text-rose-400" />
-          <div className="text-xs">
-            <div className="font-semibold text-rose-300">Zero-Tolerance Zone</div>
-            <div className="text-slate-400">Strict keyword enforcement</div>
-          </div>
-        </div>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <Choice<Filter>
+          label="Show"
+          value={paper}
+          onChange={setPaper}
+          options={[
+            { value: 'All', label: 'Both papers' },
+            { value: 'Paper 4', label: 'Paper 4' },
+            { value: 'Paper 5', label: 'Paper 5' },
+          ]}
+        />
+        <SearchField
+          label="Search mistakes"
+          value={search}
+          onChange={setSearch}
+          placeholder="flux linkage, safety…"
+          className="w-full sm:w-72"
+        />
       </div>
 
-      {/* Filter and Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          {['All', 'Paper 4', 'Paper 5'].map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setSelectedPaper(tab)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                selectedPaper === tab
-                  ? 'bg-rose-950 text-rose-200 border border-rose-800'
-                  : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
+      <p role="status" className="sr-only">
+        {found.length} of {MISTAKES.length} mistakes shown
+      </p>
 
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search pitfalls or topics..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-8 pr-3 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-rose-600"
-          />
-        </div>
-      </div>
-
-      {/* Pitfall Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filtered.map((item) => (
-          <div
-            key={item.id}
-            className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3 text-xs flex flex-col justify-between"
-          >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-white">{item.trap}</span>
-                <span className="font-mono text-[11px] text-cyan-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                  {item.paper} · {item.topic}
-                </span>
-              </div>
-
-              {/* Fatal Error */}
-              <div className="p-3 rounded-lg bg-rose-950/20 border border-rose-900/40 space-y-1">
-                <div className="flex items-center gap-1.5 text-rose-400 font-medium">
-                  <XCircle className="w-3.5 h-3.5" />
-                  <span>The Fatal Mistake (0 Marks):</span>
-                </div>
-                <p className="text-slate-300 font-serif leading-relaxed italic">
-                  &quot;{item.fatalError}&quot;
-                </p>
-              </div>
-
-              {/* Exact Mark Scheme Fix */}
-              <div className="p-3 rounded-lg bg-emerald-950/20 border border-emerald-900/40 space-y-1">
-                <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Exact Mark Scheme Phrasing (Full Marks):</span>
-                </div>
-                <p className="text-slate-200 leading-relaxed font-mono text-[11px]">
-                  {item.exactMarkSchemeFix}
-                </p>
-              </div>
-            </div>
-
-            {/* Why Examiner Rejects */}
-            <div className="pt-2 border-t border-slate-800/80 text-[11px] text-slate-400 leading-relaxed">
-              <strong className="text-slate-300">Examiner Rationale:</strong> {item.whyExaminerRejects}
-            </div>
+      <Sheet>
+        {found.length === 0 ? (
+          <div className="py-6">
+            <p>
+              Nothing matches “{search.trim()}”{paper !== 'All' && ` in ${paper}`}. Try a topic, or a word from the
+              definition.
+            </p>
+            <Button className="mt-4" onClick={clear}>
+              Show all mistakes
+            </Button>
           </div>
-        ))}
-      </div>
+        ) : (
+          <div className="space-y-12">
+            {PAPERS.map((name) => {
+              const topics = groupByTopic(found.filter((m) => m.paper === name));
+              if (topics.length === 0) return null;
+              return (
+                <section key={name}>
+                  <h2 className="border-b-2 border-ink pb-2 text-xl font-semibold tracking-tight">{name}</h2>
+                  <div className="divide-y divide-rule">
+                    {topics.map(([topic, items]) => (
+                      <div key={topic} className="grid gap-x-8 gap-y-4 py-7 lg:grid-cols-[11rem_minmax(0,1fr)]">
+                        <h3 className="text-pencil">{topic}</h3>
+                        <ul className="divide-y divide-rule">
+                          {items.map((item) => (
+                            <Entry key={item.id} item={item} />
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </Sheet>
     </div>
   );
 };
