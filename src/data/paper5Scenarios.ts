@@ -92,28 +92,40 @@ export const PLANNING_SCENARIOS: PlanningScenario[] = [
     constantsToDetermine: 'k and n',
     diagramDescription:
       'Stretched wire between vibration generator and pulley with slotted masses. Signal generator connected to vibration generator, wooden bridges defining length L.',
-    svgDiagram: `<svg viewBox="0 0 600 240" class="w-full h-auto bg-slate-950 rounded-lg p-2">
-      <!-- Pulley and table -->
-      <line x1="40" y1="180" x2="520" y2="180" stroke="#475569" stroke-width="6"/>
-      <circle cx="510" cy="180" r="14" fill="#64748b"/>
-      <!-- Wire -->
-      <line x1="80" y1="150" x2="510" y2="166" stroke="#38bdf8" stroke-width="2.5"/>
-      <line x1="524" y1="180" x2="524" y2="225" stroke="#38bdf8" stroke-width="2.5"/>
-      <!-- Slotted masses -->
-      <rect x="514" y="215" width="20" height="20" fill="#f59e0b" rx="2"/>
-      <text x="540" y="228" fill="#f59e0b" font-size="11" font-family="sans-serif">Masses (T = mg)</text>
-      <!-- Vibration generator -->
-      <rect x="70" y="140" width="30" height="35" fill="#0284c7" rx="3"/>
-      <text x="50" y="130" fill="#38bdf8" font-size="11" font-family="sans-serif">Vibration Generator</text>
-      <!-- Signal Generator -->
-      <rect x="60" y="50" width="100" height="45" fill="#1e293b" stroke="#38bdf8" rx="4"/>
-      <text x="75" y="75" fill="#f8fafc" font-size="11" font-family="sans-serif">Signal Gen (f)</text>
+    svgDiagram: `<svg viewBox="0 0 560 330" role="img" class="block w-full max-w-[36rem] text-[22px] sm:text-[17px]" fill="none" stroke="#1a1d21" stroke-width="2" stroke-linejoin="round">
+      <title>A horizontal wire runs from a vibration generator, over two wooden bridges a distance L apart, and over a pulley at the end of the bench to hanging slotted masses. A signal generator is connected to the vibration generator.</title>
+      <!-- Bench -->
+      <rect x="8" y="230" width="454" height="12" fill="#e9edeb"/>
+      <!-- Signal generator, wired to the vibration generator -->
+      <rect x="20" y="20" width="112" height="60" fill="#fff"/>
+      <path d="M36 80V172M54 80V172" stroke-width="1.5"/>
+      <rect x="20" y="172" width="112" height="58" fill="#fff"/>
+      <path d="M100 172V150" stroke-width="3"/>
       <!-- Bridges -->
-      <polygon points="170,180 180,150 190,180" fill="#e2e8f0"/>
-      <polygon points="430,180 440,150 450,180" fill="#e2e8f0"/>
-      <!-- Dimension arrow for L -->
-      <line x1="180" y1="135" x2="440" y2="135" stroke="#10b981" stroke-width="1.5" marker-end="url(#arrow)"/>
-      <text x="290" y="130" fill="#10b981" font-size="12" font-family="sans-serif">Length L (Metre rule)</text>
+      <path d="M170 150L154 230H186ZM410 150L394 230H426Z" fill="#fff"/>
+      <!-- Pulley, clamped to the bench -->
+      <path d="M486 168L450 236" stroke-width="4"/>
+      <circle cx="486" cy="168" r="18" fill="#fff"/>
+      <circle cx="486" cy="168" r="2.5" fill="#1a1d21"/>
+      <!-- Wire: level from generator to pulley, then down to the masses -->
+      <path d="M100 150H486A18 18 0 0 1 504 168V262"/>
+      <path d="M482 262H526V274H482ZM482 274H526V286H482ZM482 286H526V298H482Z" fill="#e9edeb"/>
+      <!-- Length L between the bridges -->
+      <g stroke-width="1.25">
+        <path d="M170 144V100M410 144V100M174 108H406"/>
+        <path d="M170 108l11-4.5v9zM410 108l-11-4.5v9z" fill="#1a1d21" stroke="none"/>
+        <path d="M486 104V144M211 199H180M369 199H400" stroke="#50575d"/>
+      </g>
+      <g fill="#1a1d21" stroke="none" text-anchor="middle">
+        <text x="76" y="45">signal</text><text x="76" y="68">generator</text>
+        <text x="76" y="196">vibration</text><text x="76" y="219">generator</text>
+        <text x="290" y="96">L (metre rule)</text>
+        <text x="290" y="139">steel wire</text>
+        <text x="290" y="206">wooden bridges</text>
+        <text x="486" y="96">pulley</text>
+        <text x="470" y="279" text-anchor="end">slotted masses</text>
+        <text x="470" y="304" text-anchor="end">T = mg</text>
+      </g>
     </svg>`,
     independentVariable: {
       name: 'Tension in the wire',
@@ -208,32 +220,38 @@ export const PLANNING_SCENARIOS: PlanningScenario[] = [
     constantsToDetermine: 'c and n',
     diagramDescription:
       'Solenoid connected to DC power supply, ammeter, and rheostat. Calibrated Hall probe clamped inside centre of solenoid connected to millivoltmeter.',
-    svgDiagram: `<svg viewBox="0 0 600 240" class="w-full h-auto bg-slate-950 rounded-lg p-2">
-      <!-- Solenoid coils -->
-      <rect x="180" y="80" width="240" height="80" fill="none" stroke="#64748b" stroke-width="2" rx="4"/>
-      <!-- Coil loops -->
-      <path d="M 200,80 Q 215,60 230,80 Q 245,100 230,160 Q 215,180 200,160 Z" fill="none" stroke="#f59e0b" stroke-width="3"/>
-      <path d="M 260,80 Q 275,60 290,80 Q 305,100 290,160 Q 275,180 260,160 Z" fill="none" stroke="#f59e0b" stroke-width="3"/>
-      <path d="M 320,80 Q 335,60 350,80 Q 365,100 350,160 Q 335,180 320,160 Z" fill="none" stroke="#f59e0b" stroke-width="3"/>
-      <path d="M 380,80 Q 395,60 410,80 Q 425,100 410,160 Q 395,180 380,160 Z" fill="none" stroke="#f59e0b" stroke-width="3"/>
-      <!-- Hall Probe -->
-      <rect x="250" y="115" width="120" height="12" fill="#0284c7" rx="2"/>
-      <text x="270" y="110" fill="#38bdf8" font-size="11" font-family="sans-serif">Hall Probe at centre</text>
-      <!-- Millivoltmeter for Hall probe -->
-      <rect x="420" y="40" width="90" height="40" fill="#1e293b" stroke="#38bdf8" rx="3"/>
-      <text x="430" y="65" fill="#f8fafc" font-size="11" font-family="sans-serif">mV meter (V_H)</text>
-      <!-- DC Circuit -->
-      <line x1="180" y1="120" x2="100" y2="120" stroke="#f59e0b" stroke-width="2"/>
-      <line x1="100" y1="120" x2="100" y2="210" stroke="#f59e0b" stroke-width="2"/>
-      <rect x="70" y="195" width="60" height="30" fill="#1e293b" stroke="#f59e0b" rx="2"/>
-      <text x="80" y="215" fill="#f8fafc" font-size="11" font-family="sans-serif">DC Supply</text>
-      <rect x="230" y="195" width="50" height="30" fill="#1e293b" stroke="#10b981" rx="2"/>
-      <text x="240" y="215" fill="#10b981" font-size="11" font-family="sans-serif">Ammeter</text>
-      <rect x="350" y="195" width="70" height="30" fill="#1e293b" stroke="#f59e0b" rx="2"/>
-      <text x="360" y="215" fill="#f8fafc" font-size="11" font-family="sans-serif">Rheostat</text>
-      <line x1="130" y1="210" x2="230" y2="210" stroke="#f59e0b" stroke-width="2"/>
-      <line x1="280" y1="210" x2="350" y2="210" stroke="#f59e0b" stroke-width="2"/>
-      <line x1="420" y1="210" x2="420" y2="120" stroke="#f59e0b" stroke-width="2"/>
+    svgDiagram: `<svg viewBox="0 0 560 384" role="img" class="block w-full max-w-[36rem] text-[22px] sm:text-[17px]" fill="none" stroke="#1a1d21" stroke-width="2" stroke-linejoin="round">
+      <title>A solenoid in series with a d.c. supply, an ammeter and a rheostat. A Hall probe lies on the axis with its tip at the centre of the solenoid, connected to a millivoltmeter.</title>
+      <!-- Axis and back of the coil -->
+      <path d="M150 130H440" stroke="#50575d" stroke-width="1" stroke-dasharray="12 4 2 4"/>
+      <path d="M180 88a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84" stroke="#a9b1ad"/>
+      <!-- Hall probe on the axis, tip at the centre -->
+      <rect x="280" y="125" width="162" height="10" fill="#fff" stroke-width="1.5"/>
+      <rect x="274" y="123" width="12" height="14" fill="#1a1d21"/>
+      <path d="M442 127H498V88M442 133H512V88" stroke-width="1.5"/>
+      <circle cx="505" cy="66" r="24" fill="#fff"/>
+      <!-- Front of the coil -->
+      <path d="M170 172a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84"/>
+      <!-- Series circuit -->
+      <path d="M170 172V210H50V320H112M146 320H260M300 320H390M450 320H510V210H390V172"/>
+      <path d="M112 302V338M136 302V338M122 320H136"/>
+      <path d="M122 311V329M146 311V329" stroke-width="5"/>
+      <circle cx="280" cy="320" r="20" fill="#fff"/>
+      <rect x="390" y="309" width="60" height="22" fill="#fff"/>
+      <path d="M396 344L440 299" stroke-width="1.5"/>
+      <path d="M447 292l-5 13-8-8z" fill="#1a1d21" stroke="none"/>
+      <!-- Leader lines -->
+      <path d="M252 46L278 121M128 124L158 128" stroke="#50575d" stroke-width="1.25"/>
+      <g fill="#1a1d21" stroke="none" text-anchor="middle">
+        <text x="236" y="38">Hall probe on axis</text>
+        <text x="82" y="130">solenoid</text>
+        <text x="552" y="32" text-anchor="end">millivoltmeter</text>
+        <text x="505" y="73" font-size="19">mV</text>
+        <text x="280" y="327" font-size="20">A</text>
+        <text x="129" y="372">d.c. supply</text>
+        <text x="280" y="372">ammeter</text>
+        <text x="420" y="372">rheostat</text>
+      </g>
     </svg>`,
     independentVariable: {
       name: 'Current in the solenoid',

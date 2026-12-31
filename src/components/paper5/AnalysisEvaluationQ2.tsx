@@ -1,417 +1,420 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { CheckCircle2, AlertTriangle, Eye, Compass, RefreshCw } from 'lucide-react';
-import { ANALYSIS_SCENARIOS, AnalysisScenario } from '../../data/paper5Scenarios';
+import React, { useEffect, useRef, useState } from 'react';
+import { ANALYSIS_SCENARIOS } from '../../data/paper5Scenarios';
+import { CanvasView, drawGraphPaper, drawLabel, INK, prepareCanvas, useFontsReady } from '../../utils/canvas';
+import { typeset } from '../../utils/typeset';
+import { MathTex } from '../MathTex';
+import { Check, Marks, PageHeader, Sheet, SimCanvas } from '../ui';
+
+const scenario = ANALYSIS_SCENARIOS[0];
+const { bestFitGradient, worstFitGradient, bestFitIntercept, worstFitIntercept, finalTargetConstant } = scenario;
+
+/** The fixed resistor given in the question, in kΩ. */
+const RESISTANCE = 82;
+
+const best = (t: number) => bestFitGradient * t + bestFitIntercept;
+const worst = (t: number) => worstFitGradient * t + worstFitIntercept;
+
+/** Corners of the gradient triangle, read from the line itself. */
+const T1 = 5;
+const T2 = 65;
+
+const deltaM = Math.abs(bestFitGradient - worstFitGradient);
+const deltaC = Math.abs(bestFitIntercept - worstFitIntercept);
+const percentM = (deltaM / Math.abs(bestFitGradient)) * 100;
+const v0 = Math.exp(bestFitIntercept);
+const v0Worst = Math.exp(worstFitIntercept);
+
+/** Uncertainty to one significant figure, value to the same decimal place: 6.04e-4 ± 0.39e-4 gives (6.0 ± 0.4) × 10⁻⁴. */
+function quote(value: number, uncertainty: number) {
+  const power = Math.floor(Math.log10(Math.abs(value)));
+  const scaledUncertainty = uncertainty / 10 ** power;
+  const places = Math.max(0, -Math.floor(Math.log10(scaledUncertainty)));
+  return {
+    value: (value / 10 ** power).toFixed(places),
+    uncertainty: scaledUncertainty.toFixed(places),
+    power,
+  };
+}
+
+const capacitance = quote(finalTargetConstant.bestValue, finalTargetConstant.uncertainty);
+const inPower = (value: number) => (value / 10 ** capacitance.power).toFixed(2);
+
+const Y_MIN = 0.8;
+const Y_MAX = 2.6;
+const T_MAX = 70;
+/** One heavy graph-paper square, in canvas units. */
+const SQUARE = 50;
+/** Heavy squares are 0.2 up the page in both layouts. Across, they are 5 s when wide and 10 s when narrow. */
+const WIDE = { width: 800, height: 514, left: 72, top: 14, secondsPerSquare: 5 };
+const NARROW = { width: 430, height: 528, left: 66, top: 14, secondsPerSquare: 10 };
+
+/** Axis titles follow the exam convention: quantity in italics, unit upright. */
+function drawAxisTitle(view: CanvasView, parts: [text: string, italic?: boolean][], x: number, y: number) {
+  const { ctx } = view;
+  const size = Math.max(17, 13 * view.k);
+  const font = (italic?: boolean) => `${italic ? 'italic ' : ''}${size}px "STIX Two Text Variable", Georgia, serif`;
+  const widths = parts.map(([text, italic]) => {
+    ctx.font = font(italic);
+    return ctx.measureText(text).width;
+  });
+  let at = x - widths.reduce((sum, w) => sum + w, 0) / 2;
+  ctx.fillStyle = INK.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  parts.forEach(([text, italic], i) => {
+    ctx.font = font(italic);
+    ctx.fillText(text, at, y);
+    at += widths[i];
+  });
+}
+
+const V = () => <var className="font-serif">V</var>;
+
+/** Left-aligned worked lines, scrolling on their own if a line is wider than the page. */
+const Working: React.FC<{ lines: string[] }> = ({ lines }) => (
+  <div className="overflow-x-auto overflow-y-hidden py-1 text-sm sm:text-base">
+    <MathTex math={`\\displaystyle\\begin{aligned}${lines.join('\\\\[1em]')}\\end{aligned}`} />
+  </div>
+);
+
+const Step: React.FC<{ title: string; note: React.ReactNode; children: React.ReactNode }> = ({
+  title,
+  note,
+  children,
+}) => (
+  <section className="grid gap-x-10 gap-y-4 border-t border-rule py-8 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+    <div>
+      <h2 className="text-lg font-semibold">{title}</h2>
+      <p className="mt-2 text-pencil">{note}</p>
+    </div>
+    <div className="min-w-0">{children}</div>
+  </section>
+);
 
 export const AnalysisEvaluationQ2: React.FC = () => {
-  const [scenario] = useState<AnalysisScenario>(ANALYSIS_SCENARIOS[0]);
-  const [showBestFit, setShowBestFit] = useState<boolean>(true);
-  const [showWorstFit, setShowWorstFit] = useState<boolean>(true);
-  const [showErrorBars, setShowErrorBars] = useState<boolean>(true);
-  const [showGradientTriangle, setShowGradientTriangle] = useState<boolean>(true);
+  const [showBestFit, setShowBestFit] = useState(true);
+  const [showWorstFit, setShowWorstFit] = useState(true);
+  const [showErrorBars, setShowErrorBars] = useState(true);
+  const [showTriangle, setShowTriangle] = useState(true);
 
-  // Canvas ref for graphing
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [cssWidth, setCssWidth] = useState(0);
+  const [serifReady, setSerifReady] = useState(false);
+  const fontsReady = useFontsReady();
+  const layout = cssWidth > 0 && cssWidth < 520 ? NARROW : WIDE;
 
-  // Gradient and uncertainty calculations
-  const deltaM = Math.abs(scenario.bestFitGradient - scenario.worstFitGradient);
-  const deltaC = Math.abs(scenario.bestFitIntercept - scenario.worstFitIntercept);
-
-  // Percentage uncertainty in gradient
-  const pctUncertM = (deltaM / Math.abs(scenario.bestFitGradient)) * 100;
-
-  // Render graph
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const observer = new ResizeObserver(() => setCssWidth(canvas.clientWidth));
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
 
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.fillStyle = '#090e1a';
-    ctx.fillRect(0, 0, w, h);
+  useEffect(() => {
+    let live = true;
+    const face = '17px "STIX Two Text Variable"';
+    Promise.all([document.fonts.load(face), document.fonts.load(`italic ${face}`)])
+      .catch(() => undefined)
+      .then(() => live && setSerifReady(true));
+    return () => {
+      live = false;
+    };
+  }, []);
 
-    const padLeft = 60;
-    const padBottom = 50;
-    const padTop = 30;
-    const padRight = 30;
+  useEffect(() => {
+    const { width, height, left, top, secondsPerSquare } = layout;
+    const view = prepareCanvas(canvasRef.current, width, height);
+    if (!view) return;
+    const { ctx, k } = view;
 
-    const plotW = w - padLeft - padRight;
-    const plotH = h - padBottom - padTop;
-
-    // Data ranges:
-    // x: 0 to 70 s
-    // y: 0.8 to 2.6
-    const minX = 0;
-    const maxX = 70;
-    const minY = 0.8;
-    const maxY = 2.6;
-
-    const toX = (valX: number) => padLeft + ((valX - minX) / (maxX - minX)) * plotW;
-    const toY = (valY: number) => h - padBottom - ((valY - minY) / (maxY - minY)) * plotH;
-
-    // Draw Grid Lines (similar to mm graph paper)
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1;
-
-    // Vertical grid lines (every 10s)
-    for (let gx = 0; gx <= maxX; gx += 5) {
-      const cx = toX(gx);
+    const plotW = (T_MAX / secondsPerSquare) * SQUARE;
+    const plotH = ((Y_MAX - Y_MIN) / 0.2) * SQUARE;
+    const x = (t: number) => left + (t / secondsPerSquare) * SQUARE;
+    const y = (lnV: number) => top + ((Y_MAX - lnV) / 0.2) * SQUARE;
+    const line = (points: [number, number][]) => {
       ctx.beginPath();
-      ctx.strokeStyle = gx % 10 === 0 ? '#334155' : '#1e293b';
-      ctx.moveTo(cx, padTop);
-      ctx.lineTo(cx, h - padBottom);
+      points.forEach(([t, lnV], i) => (i ? ctx.lineTo(x(t), y(lnV)) : ctx.moveTo(x(t), y(lnV))));
       ctx.stroke();
-    }
+    };
 
-    // Horizontal grid lines (every 0.2)
-    for (let gy = 0.8; gy <= maxY + 0.01; gy += 0.1) {
-      const cy = toY(gy);
-      ctx.beginPath();
-      ctx.strokeStyle = Math.round(gy * 10) % 2 === 0 ? '#334155' : '#1e293b';
-      ctx.moveTo(padLeft, cy);
-      ctx.lineTo(w - padRight, cy);
-      ctx.stroke();
-    }
-
-    // Axes numbers
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'right';
-    for (let gy = 0.8; gy <= maxY + 0.01; gy += 0.2) {
-      ctx.fillText(gy.toFixed(1), padLeft - 8, toY(gy) + 4);
-    }
-    ctx.textAlign = 'center';
-    for (let gx = 0; gx <= maxX; gx += 10) {
-      ctx.fillText(`${gx}`, toX(gx), h - padBottom + 16);
-    }
-
-    // Axis Labels
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '11px ui-sans-serif, system-ui';
-    ctx.fillText('t / s (Time)', padLeft + plotW / 2, h - padBottom + 35);
+    ctx.fillStyle = INK.paper;
+    ctx.fillRect(0, 0, width, height);
     ctx.save();
-    ctx.translate(18, padTop + plotH / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillText('ln(V / V)', 0, 0);
+    ctx.translate(left, top);
+    drawGraphPaper(ctx, plotW, plotH);
     ctx.restore();
 
-    // Plot Line of Best Fit (Cyan)
-    if (showBestFit) {
-      ctx.strokeStyle = '#06b6d4';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      const yStart = scenario.bestFitGradient * 0 + scenario.bestFitIntercept;
-      const yEnd = scenario.bestFitGradient * 70 + scenario.bestFitIntercept;
-      ctx.moveTo(toX(0), toY(yStart));
-      ctx.lineTo(toX(70), toY(yEnd));
-      ctx.stroke();
-    }
+    ctx.strokeStyle = INK.ink;
+    ctx.lineWidth = 1.5;
+    line([
+      [0, Y_MAX],
+      [0, Y_MIN],
+      [T_MAX, Y_MIN],
+    ]);
 
-    // Plot Worst Acceptable Line (Amber - steepest or shallowest passing through all error bars)
-    if (showWorstFit) {
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      const yStartW = scenario.worstFitGradient * 0 + scenario.worstFitIntercept;
-      const yEndW = scenario.worstFitGradient * 70 + scenario.worstFitIntercept;
-      ctx.moveTo(toX(0), toY(yStartW));
-      ctx.lineTo(toX(70), toY(yEndW));
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    ctx.font = view.font(14);
+    ctx.fillStyle = INK.ink;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= 9; i++) ctx.fillText((Y_MIN + i * 0.2).toFixed(1), left - 7, y(Y_MIN + i * 0.2));
+    ctx.textAlign = 'center';
+    for (let t = 0; t <= T_MAX; t += 10) ctx.fillText(String(t), x(t), top + plotH + 7 + 8 * k);
 
-    // Plot Large Gradient Triangle (M3 Mark in Paper 5: Hypotenuse >= 50% line length)
-    if (showGradientTriangle && showBestFit) {
-      const triX1 = 5;
-      const triX2 = 65;
-      const triY1 = scenario.bestFitGradient * triX1 + scenario.bestFitIntercept;
-      const triY2 = scenario.bestFitGradient * triX2 + scenario.bestFitIntercept;
+    drawAxisTitle(view, [['t', true], [' / s']], left + plotW / 2, height - 11 * k);
+    ctx.save();
+    ctx.translate(10 * k, top + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    drawAxisTitle(view, [['ln ('], ['V', true], [' / V)']], 0, 0);
+    ctx.restore();
 
-      ctx.strokeStyle = '#a855f7';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([2, 2]);
-      ctx.beginPath();
-      ctx.moveTo(toX(triX1), toY(triY1));
-      ctx.lineTo(toX(triX2), toY(triY1));
-      ctx.lineTo(toX(triX2), toY(triY2));
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = '#c084fc';
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillText('Δx ≥ 50% of line (Paper 5 rule)', toX((triX1 + triX2) / 2), toY(triY1) + 12);
-    }
-
-    // Plot Data Points and Error Bars
-    scenario.tableData.forEach((row) => {
-      const cx = toX(row.calcX);
-      const cy = toY(row.calcY);
-
-      // Error bar (vertical on ln(V))
-      if (showErrorBars) {
-        const topY = toY(row.calcY + row.calcUncertY);
-        const botY = toY(row.calcY - row.calcUncertY);
-
-        ctx.strokeStyle = '#e2e8f0';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(cx, topY);
-        ctx.lineTo(cx, botY);
-        // Error bar caps
-        ctx.moveTo(cx - 3, topY);
-        ctx.lineTo(cx + 3, topY);
-        ctx.moveTo(cx - 3, botY);
-        ctx.lineTo(cx + 3, botY);
-        ctx.stroke();
-      }
-
-      // Point marker (small cross or crisp circle <= half small square)
-      ctx.strokeStyle = '#38bdf8';
+    if (showTriangle) {
+      ctx.strokeStyle = INK.pencil;
       ctx.lineWidth = 1.5;
+      line([
+        [T1, best(T1)],
+        [T1, best(T2)],
+        [T2, best(T2)],
+      ]);
+      drawLabel(view, `${(best(T2) - best(T1)).toFixed(3).replace('-', '−')}`, x(T1) + 9, y(1.6), {
+        color: INK.pencil,
+        size: 14,
+      });
+      drawLabel(view, `${T2 - T1} s`, x((T1 + T2) / 2), y(best(T2)) + 14 * k, {
+        color: INK.pencil,
+        size: 14,
+        align: 'center',
+      });
+    }
+
+    const leader = (color: string, from: [number, number], to: [number, number]) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      line([from, to]);
+    };
+
+    if (showWorstFit) {
+      ctx.strokeStyle = INK.opposing;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      line([
+        [0, worst(0)],
+        [T_MAX, worst(T_MAX)],
+      ]);
+      ctx.setLineDash([]);
+      leader(INK.opposing, [14, 2.46], [3, worst(3)]);
+      drawLabel(view, 'worst acceptable line', x(14) + 4, y(2.46), { color: INK.opposing, size: 15, weight: 600 });
+    }
+
+    if (showBestFit) {
+      ctx.strokeStyle = INK.velocity;
+      ctx.lineWidth = 2;
+      line([
+        [0, best(0)],
+        [T_MAX, best(T_MAX)],
+      ]);
+      leader(INK.velocity, [60, 1.5], [67, best(67)]);
+      drawLabel(view, 'line of best fit', x(60) + 6, y(1.54), {
+        color: INK.velocity,
+        size: 15,
+        weight: 600,
+        align: 'center',
+      });
+    }
+
+    ctx.strokeStyle = INK.ink;
+    ctx.lineWidth = 1.5;
+    for (const row of scenario.tableData) {
+      const cx = x(row.calcX);
+      const cy = y(row.calcY);
       ctx.beginPath();
-      ctx.moveTo(cx - 3.5, cy - 3.5);
-      ctx.lineTo(cx + 3.5, cy + 3.5);
-      ctx.moveTo(cx - 3.5, cy + 3.5);
-      ctx.lineTo(cx + 3.5, cy - 3.5);
+      ctx.moveTo(cx - 4, cy - 4);
+      ctx.lineTo(cx + 4, cy + 4);
+      ctx.moveTo(cx - 4, cy + 4);
+      ctx.lineTo(cx + 4, cy - 4);
+      if (showErrorBars) {
+        const high = y(row.calcY + row.calcUncertY);
+        const low = y(row.calcY - row.calcUncertY);
+        ctx.moveTo(cx, high);
+        ctx.lineTo(cx, low);
+        ctx.moveTo(cx - 5, high);
+        ctx.lineTo(cx + 5, high);
+        ctx.moveTo(cx - 5, low);
+        ctx.lineTo(cx + 5, low);
+      }
       ctx.stroke();
-    });
-  }, [scenario, showBestFit, showWorstFit, showErrorBars, showGradientTriangle]);
+    }
+  }, [layout, cssWidth, fontsReady, serifReady, showBestFit, showWorstFit, showErrorBars, showTriangle]);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl border border-slate-800 bg-slate-900/60">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span>CIE 9702 Paper 5</span>
-            <span aria-hidden="true">·</span>
-            <span>Question 2: Analysis &amp; Evaluation (15 Marks)</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-amber-400 font-mono">Target: 13-15/15 Marks</span>
-          </div>
-          <h2 className="text-lg font-bold text-white tracking-tight mt-1">
-            Data Table, Error Bars, Best Fit &amp; Worst Line Engine
-          </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Cambridge examiners award marks for: (1) Correct SF and DP in calculated column, (2) Correct uncertainty propagation, (3) Accurately plotted error bars, (4) Line of best fit and worst acceptable line (WAL), (5) Large gradient triangle ($\ge 50\%$ line length), and (6) Final constants with units and absolute uncertainties.
-          </p>
-        </div>
+    <div>
+      <PageHeader title="Analysis">
+        Question 2 gives you readings from an experiment and 15 marks for what you do with them. Follow one worked
+        example from the table to a final constant with its uncertainty.
+      </PageHeader>
 
-        <div className="flex items-center gap-4 bg-slate-950 p-3 rounded-lg border border-slate-800 shrink-0">
-          <div>
-            <div className="text-[11px] text-slate-400">Question 2 Weight</div>
-            <div className="text-base font-bold font-mono text-cyan-400">
-              15 Marks (50% of Paper 5)
-            </div>
-            <div className="text-[10px] text-slate-500">
-              Combined target: +25/30
-            </div>
-          </div>
-          <Compass className="w-6 h-6 text-cyan-400" />
-        </div>
-      </div>
-
-      {/* Part 1: Completed Data Table with SF Rules */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <span className="text-xs font-mono text-cyan-400">PART (b): TABLE COMPLETION &amp; SF RULES</span>
-            <h3 className="text-sm font-bold text-white mt-0.5">
-              Experimental Data Table (Raw vs. Calculated with Uncertainties)
-            </h3>
-          </div>
-          <span className="text-xs font-mono text-slate-400 bg-slate-950 px-2.5 py-1 rounded border border-slate-800">
-            [3 Marks]
-          </span>
-        </div>
-
-        {/* SF Rule Banner */}
-        <div className="p-3.5 rounded-lg bg-cyan-950/20 border border-cyan-900/40 text-xs text-cyan-200 leading-relaxed">
-          <strong>Cambridge Mark Scheme SF / DP Invariant:</strong> {scenario.sfRuleExplanation}
-        </div>
-
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-800 text-slate-400 bg-slate-950">
-                <th className="p-3 font-mono">{scenario.tableHeaders.rawX}</th>
-                <th className="p-3 font-mono">{scenario.tableHeaders.rawY}</th>
-                <th className="p-3 font-mono text-cyan-400">{scenario.tableHeaders.calcX}</th>
-                <th className="p-3 font-mono text-cyan-400">{scenario.tableHeaders.calcY}</th>
-                <th className="p-3 font-mono text-amber-400">{scenario.tableHeaders.calcUncertY}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {scenario.tableData.map((row) => (
-                <tr key={row.index} className="hover:bg-slate-800/30">
-                  <td className="p-3 font-mono text-slate-200">{row.rawX}</td>
-                  <td className="p-3 font-mono text-slate-200">
-                    {row.rawY.toFixed(1)} ± {row.uncertY.toFixed(1)}
-                  </td>
-                  <td className="p-3 font-mono text-slate-200">{row.calcX}</td>
-                  <td className="p-3 font-mono text-cyan-300 font-semibold">{row.calcY.toFixed(3)}</td>
-                  <td className="p-3 font-mono text-amber-300">± {row.calcUncertY.toFixed(3)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Part 2: Interactive Graph Viewport */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Canvas Graph (65%) */}
-        <div className="lg:col-span-8 flex flex-col gap-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 bg-slate-900">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <span className="font-semibold text-white">Grid Graph Viewport</span>
-                <span aria-hidden="true">·</span>
-                <span>ln(V) vs t</span>
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <button
-                  onClick={() => setShowBestFit(!showBestFit)}
-                  className={`px-2.5 py-1 rounded transition-colors ${
-                    showBestFit
-                      ? 'bg-cyan-950 text-cyan-300 border border-cyan-800'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Best-Fit Line
-                </button>
-                <button
-                  onClick={() => setShowWorstFit(!showWorstFit)}
-                  className={`px-2.5 py-1 rounded transition-colors ${
-                    showWorstFit
-                      ? 'bg-amber-950 text-amber-300 border border-amber-800'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Worst Acceptable Line (WAL)
-                </button>
-                <button
-                  onClick={() => setShowErrorBars(!showErrorBars)}
-                  className={`px-2.5 py-1 rounded transition-colors ${
-                    showErrorBars
-                      ? 'bg-slate-800 text-slate-200 border border-slate-700'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Error Bars
-                </button>
-              </div>
-            </div>
-
-            <div className="relative w-full aspect-[4/3] max-h-[460px] bg-slate-950">
-              <canvas ref={canvasRef} width={700} height={500} className="w-full h-full block" />
-            </div>
-
-            <div className="p-3 bg-slate-900/90 border-t border-slate-800 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-0.5 bg-cyan-400" />
-                  <span className="text-slate-300">Best-Fit Gradient (m)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-0.5 bg-amber-400 border-t border-dashed" />
-                  <span className="text-slate-300">Worst Acceptable Line (WAL)</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-0.5 bg-purple-400 border-t border-dotted" />
-                  <span className="text-slate-300">Gradient Triangle (&ge;50% line)</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right: Cambridge Analysis Mark Breakdown Deck (35%) */}
-        <div className="lg:col-span-4 flex flex-col gap-4 text-xs">
-          {/* Gradient Card */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-            <h4 className="text-sm font-semibold text-white tracking-tight">
-              1. Gradient Determination &amp; Uncertainty
-            </h4>
-            <div className="space-y-1.5 bg-slate-950 p-3 rounded-lg border border-slate-800">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Best-Fit Gradient (m_best):</span>
-                <span className="font-mono text-cyan-400 font-semibold">
-                  {scenario.bestFitGradient.toFixed(4)} s⁻¹
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Worst-Fit Gradient (m_worst):</span>
-                <span className="font-mono text-amber-400 font-semibold">
-                  {scenario.worstFitGradient.toFixed(4)} s⁻¹
-                </span>
-              </div>
-              <div className="flex justify-between pt-1 border-t border-slate-800 text-slate-200">
-                <span>Uncertainty Δm = |m_best - m_worst|:</span>
-                <span className="font-mono text-emerald-400 font-semibold">
-                  ± {deltaM.toFixed(4)} s⁻¹ ({pctUncertM.toFixed(1)}%)
-                </span>
-              </div>
-            </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Examiner Mark Scheme Criterion: You must state the read-offs from the grid lines used to calculate the gradient, not from data points in the table. The points must span more than half the length of the line.
+      <Sheet as="article" className="!pb-0">
+        <div className="flex gap-4 font-serif text-lg sm:gap-6">
+          <span className="font-semibold">2</span>
+          <div className="min-w-0 max-w-[70ch] flex-1">
+            <p>{typeset(scenario.context.split(' The relationship')[0]).replace(/R = (\d+) kΩ/, 'R\u00a0=\u00a0$1\u00a0kΩ')}</p>
+            <p className="mt-3">It is suggested that the relationship is</p>
+            <p className="my-3 text-center">
+              <MathTex math="V = V_0\, e^{-t/RC}" />
+            </p>
+            <p>
+              where <var>C</var> is the capacitance and <var>V</var>
+              <sub>0</sub> is the initial potential difference.
             </p>
           </div>
+        </div>
 
-          {/* Intercept Card */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-            <h4 className="text-sm font-semibold text-white tracking-tight">
-              2. y-Intercept Determination
-            </h4>
-            <div className="space-y-1.5 bg-slate-950 p-3 rounded-lg border border-slate-800">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Best-Fit y-intercept (c_best):</span>
-                <span className="font-mono text-cyan-400 font-semibold">
-                  {scenario.bestFitIntercept.toFixed(3)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Worst-Fit y-intercept (c_worst):</span>
-                <span className="font-mono text-amber-400 font-semibold">
-                  {scenario.worstFitIntercept.toFixed(3)}
-                </span>
-              </div>
-              <div className="flex justify-between pt-1 border-t border-slate-800 text-slate-200">
-                <span>Uncertainty Δc:</span>
-                <span className="font-mono text-emerald-400 font-semibold">
-                  ± {deltaC.toFixed(3)}
-                </span>
-              </div>
-            </div>
-            <div className="p-2.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-300">
-              Initial Potential Difference V₀ = e^(y-intercept) = e^({scenario.bestFitIntercept.toFixed(3)}) ={' '}
-              <strong className="text-cyan-400">{Math.exp(scenario.bestFitIntercept).toFixed(1)} V</strong>
-            </div>
+        <section className="mt-8 grid gap-x-10 gap-y-5 border-t border-rule py-8 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+          <div>
+            <h2 className="text-lg font-semibold">Complete the table</h2>
+            <p className="mt-2 text-pencil">
+              Decimal places in ln&nbsp;(<V /> / V) follow the significant figures in <V />. Each <V /> has 2 significant
+              figures, so give its logarithm to 2 or 3 decimal places.
+            </p>
+            <p className="mt-3 text-pencil">
+              The absolute uncertainty in the logarithm is the fractional uncertainty in <V />: Δ
+              <V /> / <V />.
+            </p>
           </div>
+          <div className="min-w-0">
+            <div className="overflow-x-auto">
+              <table className="w-full max-w-[34rem] border-collapse text-left tabular-nums">
+                <caption className="sr-only">
+                  Time, potential difference and its natural logarithm, each with its absolute uncertainty
+                </caption>
+                <thead>
+                  <tr className="border-b-2 border-ink font-serif">
+                    <th scope="col" className="py-2 pr-4 font-semibold whitespace-nowrap">
+                      <var>t</var> / s
+                    </th>
+                    <th scope="col" className="py-2 pr-4 font-semibold whitespace-nowrap">
+                      <var>V</var> / V
+                    </th>
+                    <th scope="col" className="py-2 font-semibold whitespace-nowrap">
+                      ln (<var>V</var> / V)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-rule">
+                  {scenario.tableData.map((row) => (
+                    <tr key={row.index}>
+                      <td className="py-2 pr-4">{row.rawX}</td>
+                      <td className="py-2 pr-4 whitespace-nowrap">
+                        {row.rawY.toFixed(1)} ± {row.uncertY.toFixed(1)}
+                      </td>
+                      <td className="py-2 font-medium whitespace-nowrap text-pen">
+                        {row.calcY.toFixed(3)} ± {row.calcUncertY.toFixed(3)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 max-w-[34rem] text-right font-serif text-lg">
+              <Marks n={3} />
+            </p>
+          </div>
+        </section>
 
-          {/* Final Constant Determination */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-            <h4 className="text-sm font-semibold text-white tracking-tight">
-              3. Target Constant (Capacitance C)
-            </h4>
-            <div className="p-3 rounded-lg bg-emerald-950/20 border border-emerald-900/40 space-y-2">
-              <div className="text-slate-300 font-mono">
-                {scenario.finalTargetConstant.expression}
-              </div>
-              <div className="text-sm font-bold font-mono text-emerald-300">
-                C = ({scenario.finalTargetConstant.bestValue * 1e6} ±{' '}
-                {(scenario.finalTargetConstant.uncertainty * 1e6).toFixed(1)}) μF
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Correct unit: <strong className="text-slate-200">F (Farads)</strong> or <strong className="text-slate-200">μF</strong>. Marks are lost if unit is omitted or uncertainty has incorrect number of significant figures!
+        <section className="border-t border-rule py-8">
+          <h2 className="text-lg font-semibold">Plot the graph</h2>
+          <p className="mt-2 max-w-[65ch] text-pencil">
+            Taking logarithms gives a straight line. Plot ln&nbsp;(<V /> / V) against <var className="font-serif">t</var>:
+            the gradient is −1/<var className="font-serif">RC</var> and the{' '}
+            <span className="whitespace-nowrap">y-intercept</span> is ln&nbsp;(
+            <V />
+            <sub>0</sub> / V).
+          </p>
+          <div className="mt-5 grid gap-x-8 gap-y-3 lg:grid-cols-[minmax(0,1fr)_13rem]">
+            <SimCanvas
+              ref={canvasRef}
+              width={layout.width}
+              height={layout.height}
+              label={`Graph of ln(V / V) against t from 0 to 70 seconds. The line of best fit falls from ${bestFitIntercept} at t = 0 to ${best(T_MAX).toFixed(3)} at t = 70 s. The worst acceptable line is steeper.`}
+            />
+            <div className="space-y-4">
+              <fieldset className="flex flex-wrap gap-x-5 lg:flex-col">
+                <legend className="text-sm text-pencil">Show on the graph</legend>
+                <Check
+                  label="Line of best fit"
+                  checked={showBestFit}
+                  onChange={setShowBestFit}
+                  swatch={INK.velocity}
+                />
+                <Check
+                  label="Worst acceptable line"
+                  checked={showWorstFit}
+                  onChange={setShowWorstFit}
+                  swatch={INK.opposing}
+                />
+                <Check label="Error bars" checked={showErrorBars} onChange={setShowErrorBars} swatch={INK.ink} />
+                <Check
+                  label="Gradient triangle"
+                  checked={showTriangle}
+                  onChange={setShowTriangle}
+                  swatch={INK.pencil}
+                />
+              </fieldset>
+              <p className="max-w-[60ch] text-sm text-pencil">
+                The worst acceptable line is the steepest or shallowest straight line that passes through every error bar.
+                Label it on your graph.
               </p>
             </div>
           </div>
-        </div>
-      </div>
+        </section>
+
+        <Step
+          title="Find the gradient"
+          note="Read two points from the line itself, more than half its length apart. Points copied from the table lose the mark."
+        >
+          <Working
+            lines={[
+              `m_{\\text{best}} &= \\frac{${best(T2).toFixed(3)} - ${best(T1).toFixed(3)}}{${T2} - ${T1}} = ${bestFitGradient.toFixed(4)}\\ \\text{s}^{-1}`,
+              `m_{\\text{worst}} &= \\frac{${worst(T2).toFixed(3)} - ${worst(T1).toFixed(3)}}{${T2} - ${T1}} = ${worstFitGradient.toFixed(4)}\\ \\text{s}^{-1}`,
+              `\\Delta m &= \\lvert m_{\\text{best}} - m_{\\text{worst}} \\rvert = ${deltaM.toFixed(4)}\\ \\text{s}^{-1}`,
+              `\\frac{\\Delta m}{\\lvert m \\rvert} &= ${percentM.toFixed(1)}\\%`,
+            ]}
+          />
+        </Step>
+
+        <Step
+          title="Find the y-intercept"
+          note="The time axis starts at zero, so both intercepts can be read straight from the graph. A logarithm has no unit, but the potential difference you get from it does."
+        >
+          <Working
+            lines={[
+              `c_{\\text{best}} &= ${bestFitIntercept.toFixed(3)} \\qquad c_{\\text{worst}} = ${worstFitIntercept.toFixed(3)}`,
+              `\\Delta c &= ${deltaC.toFixed(3)}`,
+              `V_0 &= e^{${bestFitIntercept.toFixed(3)}} = ${v0.toFixed(1)}\\ \\text{V}`,
+              `\\Delta V_0 &= e^{${worstFitIntercept.toFixed(3)}} - e^{${bestFitIntercept.toFixed(3)}} = ${Math.abs(v0Worst - v0).toFixed(1)}\\ \\text{V}`,
+            ]}
+          />
+        </Step>
+
+        <Step
+          title="Find the capacitance"
+          note="Give the uncertainty to one significant figure and the value to the same decimal place. Leaving out the unit, F or μF, loses the mark."
+        >
+          <Working
+            lines={[
+              `C &= -\\frac{1}{mR}`,
+              `&= \\frac{1}{${Math.abs(bestFitGradient).toFixed(4)} \\times ${RESISTANCE} \\times 10^{3}}`,
+              `&= ${inPower(finalTargetConstant.bestValue)} \\times 10^{${capacitance.power}}\\ \\text{F}`,
+              `\\Delta C &= ${percentM.toFixed(1)}\\% \\text{ of } C = ${inPower(finalTargetConstant.uncertainty)} \\times 10^{${capacitance.power}}\\ \\text{F}`,
+            ]}
+          />
+          <p className="mt-4 inline-block border-b-4 border-double border-ink pb-1 text-lg">
+            <MathTex
+              math={`C = (${capacitance.value} \\pm ${capacitance.uncertainty}) \\times 10^{${capacitance.power}}\\ \\text{F}`}
+            />
+          </p>
+        </Step>
+      </Sheet>
     </div>
   );
 };
