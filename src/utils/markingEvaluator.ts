@@ -7,6 +7,7 @@
 
 import { CIEDefinition } from '../data/cieDefinitions';
 import { QuestionPart } from '../data/paper4Types';
+import { readLooseUnits, readQuantities, readUnit } from './quantities';
 
 export interface RequirementCriterion {
   id: string;
@@ -313,49 +314,6 @@ export function smartEvaluateDefinition(
   };
 }
 
-const SUPERSCRIPTS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-const plainDigits = (text: string) =>
-  text.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (c) => String(SUPERSCRIPTS.indexOf(c))).replace(/[⁻−–]/g, '-').replace(/⁺/g, '+');
-
-/**
- * Every number in an answer. Powers of ten may be written 5.03 × 10³, 5.03 x 10^3, 5.03*10^(3) or 5.03e3.
- */
-export function readNumbers(text: string): number[] {
-  const plain = text
-    // 5,030 is one number
-    .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
-    // A typeset minus sign in front of a number, but not a dash between two numbers
-    .replace(/(^|[\s=(≈])[−–](?=[\d.])/g, '$1-')
-    .replace(/(\d)e([−–])(?=\d)/gi, '$1e-')
-    // × 10³
-    .replace(/(\d)\s*[x×✕*·⋅]\s*10\s?([⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/gi, (_, digit: string, power: string) => `${digit}e${plainDigits(power)}`)
-    // × 10^3, × 10^(-3), × 10**3
-    .replace(
-      /(\d)\s*[x×✕*·⋅]\s*10\s*(?:\^|\*\*)\s*[({]?\s*([-+−–]?)\s*(\d+)\s*[)}]?/gi,
-      (_, digit: string, sign: string, power: string) => `${digit}e${plainDigits(sign)}${power}`
-    )
-    // × 10-3, where the superscript was lost in typing or pasting
-    .replace(/(\d)\s*[x×✕*·⋅]\s*10[-−–](\d+)/gi, '$1e-$2');
-
-  return (plain.match(/[-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?/g) ?? []).map(Number);
-}
-
-/** Whether "m s⁻¹" was written with a slash, as m/s. The power has to match: m/s² is not m/s. */
-function hasSlashUnit(answer: string, unit: string): boolean {
-  const above: string[] = [];
-  const below: string[] = [];
-  for (const symbol of unit.split(' ')) {
-    const [name, power] = plainDigits(symbol).split('-');
-    if (power === undefined) above.push(name);
-    else below.push(power === '1' ? name : name + power);
-  }
-  if (below.length === 0) return false;
-  const wanted = `${above.join('')}/${below.join('')}`.toLowerCase();
-  const written = plainDigits(answer).toLowerCase().replace(/[\s^]/g, '');
-  const at = written.indexOf(wanted);
-  return at >= 0 && !/^[\da-z]/.test(written.slice(at + wanted.length));
-}
-
 /**
  * Smartly evaluates a structured question part (written derivation or numerical answer)
  */
@@ -397,28 +355,43 @@ export function smartEvaluateStructuredPart(
   let numericDetails: StructuredPartEvaluation['numericDetails'] | undefined;
 
   if (part.calculatedAnswer) {
-    const expectedNum = parseFloat(part.calculatedAnswer.value);
     const { tolerance } = part.calculatedAnswer;
-    const bestCandidate = readNumbers(userAnswer).find(
-      (value) => Math.abs(value - expectedNum) / (Math.abs(expectedNum) || 1) <= tolerance
-    );
-    const withinTol = bestCandidate !== undefined;
+    const expectedNum = parseFloat(part.calculatedAnswer.value);
+    const expectedUnit = readUnit(part.calculatedAnswer.unit).units[0] ?? { base: '', scale: 1 };
+    const isClose = (value: number) => Math.abs(value - expectedNum) / (Math.abs(expectedNum) || 1) <= tolerance;
 
-    // Check unit
-    const expectedUnit = part.calculatedAnswer.unit.toLowerCase().replace(/[\s⁻¹²³⁴]/g, '');
-    const candidateUnitClean = userAnswer.toLowerCase().replace(/[\s⁻¹²³⁴]/g, '');
-    const unitCorrect = candidateUnitClean.includes(expectedUnit) || candidateUnitClean.includes(part.calculatedAnswer.unit.toLowerCase()) || hasSlashUnit(userAnswer, part.calculatedAnswer.unit);
+    // The unit has to belong to the number: 5030 m s⁻¹, or 5.03 km s⁻¹, but not 5030 m s⁻²
+    const quantities = readQuantities(userAnswer);
+    const complete = quantities.find(({ value, units }) =>
+      units.length > 0
+        ? units.some(({ base, scale }) => base === expectedUnit.base && isClose((value * scale) / expectedUnit.scale))
+        : expectedUnit.base === '' && isClose(value)
+    );
+    const valueOnly = quantities.filter(({ value }) => isClose(value));
+    const statedApart =
+      expectedUnit.base !== '' &&
+      valueOnly.some(({ units }) => units.length === 0) &&
+      readLooseUnits(userAnswer).some(({ base, scale }) => base === expectedUnit.base && scale === expectedUnit.scale);
+
+    const withinTol = complete !== undefined || valueOnly.length > 0;
+    const unitCorrect = complete !== undefined || statedApart;
+    const wrongUnit = valueOnly.find(({ written }) => written)?.written;
+    const unitAdvice = part.calculatedAnswer.unit
+      ? `Write it as ${part.calculatedAnswer.unit}.`
+      : 'This quantity has no unit.';
 
     numericMatched = withinTol;
     numericDetails = {
-      candidateValue: bestCandidate,
+      candidateValue: (complete ?? valueOnly[0])?.value,
       expectedValue: `${part.calculatedAnswer.value} ${part.calculatedAnswer.unit}`,
       unitCorrect,
       sfCorrect: true, // evaluated leniently for candidates
       note: withinTol
         ? unitCorrect
           ? 'The value and unit are correct.'
-          : `The value is correct, but the unit is missing or not recognised. Write it as ${part.calculatedAnswer.unit}.`
+          : wrongUnit
+            ? `The value is correct, but the unit ${wrongUnit} is wrong. ${unitAdvice}`
+            : `The value is correct, but the unit is missing or not recognised. ${unitAdvice}`
         : 'No value within the accepted range was found.',
     };
   }
