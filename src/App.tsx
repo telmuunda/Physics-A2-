@@ -80,8 +80,8 @@ const NavList: React.FC<{ current: string }> = ({ current }) => (
 );
 
 const Wordmark = () => (
-  <a href="#/" className="inline-flex min-h-11 items-center font-serif text-xl font-semibold tracking-tight">
-    Axiom
+  <a href="#/" className="inline-flex min-h-11 items-center gap-2 font-serif text-xl font-semibold tracking-tight">
+    <span>Axiom</span> <span className="text-pencil">Physics</span>
   </a>
 );
 
