@@ -1,336 +1,381 @@
-import React, { useState } from 'react';
-import { Search, Calculator, BookOpen, Sparkles } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 import { MathTex } from '../MathTex';
+import { Button, PageHeader, SearchField, Select, Sheet } from '../ui';
 
-interface FormulaEntry {
+interface FormulaSymbol {
+  /** LaTeX, for display. */
+  tex: string;
+  /** The same symbols as someone would type them, for search. */
+  typed: string[];
+  meaning: string;
+  unit: string;
+}
+
+interface Formula {
   id: string;
   topic: string;
   name: string;
-  latex: string;
-  variables: { symbol: string; name: string; unit: string }[];
-  examNotes: string;
+  /** One LaTeX string per line. */
+  equations: string[];
+  symbols: FormulaSymbol[];
+  /** Maths goes between dollar signs. */
+  note: string;
 }
 
-const A2_FORMULAS: FormulaEntry[] = [
+const FORMULAE: Formula[] = [
   {
     id: 'f_grav_force',
     topic: 'Gravitational Fields',
-    name: "Newton's Law of Universal Gravitation",
-    latex: 'F = \\frac{G M m}{r^2}',
-    variables: [
-      { symbol: 'F', name: 'Gravitational attraction force', unit: 'N' },
-      { symbol: 'G', name: 'Gravitational constant (6.67 × 10⁻¹¹)', unit: 'N m² kg⁻²' },
-      { symbol: 'M, m', name: 'Point masses', unit: 'kg' },
-      { symbol: 'r', name: 'Separation between centres of masses', unit: 'm' },
+    name: 'Newton’s law of gravitation',
+    equations: ['F = \\frac{G M m}{r^2}'],
+    symbols: [
+      { tex: 'F', typed: ['F'], meaning: 'Gravitational attraction force', unit: 'N' },
+      { tex: 'G', typed: ['G'], meaning: 'Gravitational constant (6.67 × 10⁻¹¹)', unit: 'N m² kg⁻²' },
+      { tex: 'M,\\; m', typed: ['M', 'm'], meaning: 'Point masses', unit: 'kg' },
+      { tex: 'r', typed: ['r'], meaning: 'Separation between centres of masses', unit: 'm' },
     ],
-    examNotes:
-      'Only valid for point masses or spherical masses where separation r is measured from centres of mass.',
+    note: 'Only valid for point masses, or spherical masses where the separation $r$ is measured between their centres.',
   },
   {
     id: 'f_grav_potential',
     topic: 'Gravitational Fields',
-    name: 'Gravitational Potential',
-    latex: '\\phi = -\\frac{G M}{r}',
-    variables: [
-      { symbol: 'φ (or Vg)', name: 'Gravitational potential', unit: 'J kg⁻¹' },
-      { symbol: 'M', name: 'Mass creating the field', unit: 'kg' },
-      { symbol: 'r', name: 'Distance from centre of mass', unit: 'm' },
+    name: 'Gravitational potential',
+    equations: ['\\phi = -\\frac{G M}{r}'],
+    symbols: [
+      { tex: '\\phi \\text{ or } V_g', typed: ['φ', 'Vg'], meaning: 'Gravitational potential', unit: 'J kg⁻¹' },
+      { tex: 'G', typed: ['G'], meaning: 'Gravitational constant (6.67 × 10⁻¹¹)', unit: 'N m² kg⁻²' },
+      { tex: 'M', typed: ['M'], meaning: 'Mass creating the field', unit: 'kg' },
+      { tex: 'r', typed: ['r'], meaning: 'Distance from centre of mass', unit: 'm' },
     ],
-    examNotes:
-      'Always negative! Defined to be zero at infinity. Attractive field means energy is released moving from infinity.',
+    note: 'Always negative. It is defined to be zero at infinity, and the field is attractive, so energy is released as a mass moves in from infinity.',
   },
   {
     id: 'f_orbital_period',
     topic: 'Circular Motion & Gravitation',
-    name: "Kepler's Third Law (Circular Orbit)",
-    latex: 'T^2 = \\frac{4\\pi^2}{G M} r^3',
-    variables: [
-      { symbol: 'T', name: 'Orbital period', unit: 's' },
-      { symbol: 'r', name: 'Orbital radius', unit: 'm' },
-      { symbol: 'M', name: 'Mass of central body', unit: 'kg' },
+    name: 'Kepler’s third law (circular orbit)',
+    equations: ['T^2 = \\frac{4\\pi^2}{G M} r^3'],
+    symbols: [
+      { tex: 'T', typed: ['T'], meaning: 'Orbital period', unit: 's' },
+      { tex: 'r', typed: ['r'], meaning: 'Orbital radius', unit: 'm' },
+      { tex: 'G', typed: ['G'], meaning: 'Gravitational constant (6.67 × 10⁻¹¹)', unit: 'N m² kg⁻²' },
+      { tex: 'M', typed: ['M'], meaning: 'Mass of central body', unit: 'kg' },
     ],
-    examNotes:
-      'Derived by equating gravitational force GMm/r² to centripetal force mrω² with ω = 2π/T.',
+    note: 'Derived by equating the gravitational force $GMm/r^2$ to the centripetal force $mr\\omega^2$, with $\\omega = 2\\pi/T$.',
   },
   {
     id: 'f_shm_acceleration',
     topic: 'Oscillations',
-    name: 'Defining Equation of SHM',
-    latex: 'a = -\\omega^2 x',
-    variables: [
-      { symbol: 'a', name: 'Acceleration', unit: 'm s⁻²' },
-      { symbol: 'ω', name: 'Angular frequency (2πf)', unit: 'rad s⁻¹' },
-      { symbol: 'x', name: 'Displacement from equilibrium', unit: 'm' },
+    name: 'Defining equation of simple harmonic motion',
+    equations: ['a = -\\omega^2 x'],
+    symbols: [
+      { tex: 'a', typed: ['a'], meaning: 'Acceleration', unit: 'm s⁻²' },
+      { tex: '\\omega', typed: ['ω'], meaning: 'Angular frequency (2πf)', unit: 'rad s⁻¹' },
+      { tex: 'x', typed: ['x'], meaning: 'Displacement from equilibrium', unit: 'm' },
     ],
-    examNotes:
-      'Negative sign signifies acceleration is always directed in the opposite direction to displacement (towards equilibrium).',
+    note: 'The negative sign shows that acceleration is always in the opposite direction to displacement, towards equilibrium.',
   },
   {
     id: 'f_shm_velocity',
     topic: 'Oscillations',
-    name: 'Velocity at Any Displacement in SHM',
-    latex: 'v = \\pm\\omega \\sqrt{x_0^2 - x^2}',
-    variables: [
-      { symbol: 'v', name: 'Velocity', unit: 'm s⁻¹' },
-      { symbol: 'x₀', name: 'Amplitude', unit: 'm' },
-      { symbol: 'x', name: 'Current displacement', unit: 'm' },
+    name: 'Velocity at any displacement in SHM',
+    equations: ['v = \\pm\\omega \\sqrt{x_0^2 - x^2}'],
+    symbols: [
+      { tex: 'v', typed: ['v'], meaning: 'Velocity', unit: 'm s⁻¹' },
+      { tex: '\\omega', typed: ['ω'], meaning: 'Angular frequency (2πf)', unit: 'rad s⁻¹' },
+      { tex: 'x_0', typed: ['x₀'], meaning: 'Amplitude', unit: 'm' },
+      { tex: 'x', typed: ['x'], meaning: 'Current displacement', unit: 'm' },
     ],
-    examNotes:
-      'Maximum velocity vmax = ωx₀ occurs at equilibrium position x = 0.',
+    note: 'The maximum velocity $v_{\\text{max}} = \\omega x_0$ occurs at the equilibrium position, $x = 0$.',
   },
   {
     id: 'f_first_law',
     topic: 'Thermal Physics',
-    name: 'First Law of Thermodynamics',
-    latex: '\\Delta U = q + w',
-    variables: [
-      { symbol: 'ΔU', name: 'Increase in internal energy', unit: 'J' },
-      { symbol: 'q', name: 'Thermal energy transferred TO system', unit: 'J' },
-      { symbol: 'w', name: 'Work done ON system (w = -pΔV for expansion)', unit: 'J' },
+    name: 'First law of thermodynamics',
+    equations: ['\\Delta U = q + w'],
+    symbols: [
+      { tex: '\\Delta U', typed: ['ΔU', 'U'], meaning: 'Increase in internal energy', unit: 'J' },
+      { tex: 'q', typed: ['q'], meaning: 'Thermal energy transferred to the system', unit: 'J' },
+      { tex: 'w', typed: ['w'], meaning: 'Work done on the system (w = −pΔV for expansion)', unit: 'J' },
     ],
-    examNotes:
-      'CIE IUPAC convention: if system expands, work done BY system is positive, so work done ON system w is negative.',
+    note: 'Watch the sign. If the system expands, it does work on its surroundings, so the work done on the system, $w$, is negative.',
   },
   {
     id: 'f_kinetic_gas',
     topic: 'Ideal Gases',
-    name: 'Mean Translational Kinetic Energy of a Molecule',
-    latex: '\\langle E_k \\rangle = \\frac{1}{2}m\\langle c^2 \\rangle = \\frac{3}{2} k T',
-    variables: [
-      { symbol: 'Ek', name: 'Mean translational kinetic energy', unit: 'J' },
-      { symbol: 'k', name: 'Boltzmann constant (1.38 × 10⁻²³)', unit: 'J K⁻¹' },
-      { symbol: 'T', name: 'Thermodynamic temperature', unit: 'K' },
+    name: 'Mean translational kinetic energy of a molecule',
+    equations: ['\\langle E_k \\rangle = \\tfrac{1}{2}m\\langle c^2 \\rangle = \\tfrac{3}{2} k T'],
+    symbols: [
+      { tex: 'E_k', typed: ['Ek'], meaning: 'Mean translational kinetic energy', unit: 'J' },
+      { tex: 'm', typed: ['m'], meaning: 'Mass of one molecule', unit: 'kg' },
+      { tex: '\\langle c^2 \\rangle', typed: ['c', 'c²'], meaning: 'Mean-square speed of the molecules', unit: 'm² s⁻²' },
+      { tex: 'k', typed: ['k'], meaning: 'Boltzmann constant (1.38 × 10⁻²³)', unit: 'J K⁻¹' },
+      { tex: 'T', typed: ['T'], meaning: 'Thermodynamic temperature', unit: 'K' },
     ],
-    examNotes:
-      'Shows temperature is a direct measure of average molecular kinetic energy. Independent of gas identity!',
+    note: 'Temperature is a direct measure of the average kinetic energy of the molecules, whatever the gas.',
   },
   {
     id: 'f_cap_discharge',
     topic: 'Capacitance',
-    name: 'Exponential Discharge Equation',
-    latex: 'x = x_0 e^{-\\frac{t}{R C}}',
-    variables: [
-      { symbol: 'x', name: 'Current charge Q, voltage V, or current I', unit: 'C, V, A' },
-      { symbol: 'x₀', name: 'Initial value', unit: 'C, V, A' },
-      { symbol: 'RC', name: 'Time constant τ', unit: 's' },
+    name: 'Exponential discharge',
+    equations: ['x = x_0\\, e^{-t/RC}'],
+    symbols: [
+      { tex: 'x', typed: ['x', 'Q', 'V', 'I'], meaning: 'Charge Q, voltage V or current I at time t', unit: 'C, V, A' },
+      { tex: 'x_0', typed: ['x₀'], meaning: 'Initial value', unit: 'C, V, A' },
+      { tex: 't', typed: ['t'], meaning: 'Time since the discharge began', unit: 's' },
+      { tex: 'R', typed: ['R'], meaning: 'Resistance the capacitor discharges through', unit: 'Ω' },
+      { tex: 'C', typed: ['C'], meaning: 'Capacitance', unit: 'F' },
+      { tex: 'RC', typed: ['RC', 'τ'], meaning: 'Time constant τ', unit: 's' },
     ],
-    examNotes:
-      'Taking natural logs: ln(V) = ln(V₀) - t / (RC). Linear graph plotting ln(V) vs t has gradient = -1/(RC).',
+    note: 'Taking natural logs gives $\\ln V = \\ln V_0 - t/RC$, so a graph of $\\ln V$ against $t$ is a straight line of gradient $-1/RC$.',
   },
   {
     id: 'f_hall_voltage',
     topic: 'Magnetic Fields',
-    name: 'Hall Voltage Across Semiconductor Slice',
-    latex: 'V_H = \\frac{B I}{n t q}',
-    variables: [
-      { symbol: 'VH', name: 'Hall voltage', unit: 'V' },
-      { symbol: 'B', name: 'Magnetic flux density', unit: 'T' },
-      { symbol: 'I', name: 'Current through slice', unit: 'A' },
-      { symbol: 'n', name: 'Number density of charge carriers', unit: 'm⁻³' },
-      { symbol: 't', name: 'Thickness of slice in direction of B', unit: 'm' },
-      { symbol: 'q', name: 'Charge of carrier (e.g. 1.60 × 10⁻¹⁹)', unit: 'C' },
+    name: 'Hall voltage across a semiconductor slice',
+    equations: ['V_H = \\frac{B I}{n t q}'],
+    symbols: [
+      { tex: 'V_H', typed: ['VH'], meaning: 'Hall voltage', unit: 'V' },
+      { tex: 'B', typed: ['B'], meaning: 'Magnetic flux density', unit: 'T' },
+      { tex: 'I', typed: ['I'], meaning: 'Current through slice', unit: 'A' },
+      { tex: 'n', typed: ['n'], meaning: 'Number density of charge carriers', unit: 'm⁻³' },
+      { tex: 't', typed: ['t'], meaning: 'Thickness of slice in direction of B', unit: 'm' },
+      { tex: 'q', typed: ['q'], meaning: 'Charge of carrier (e.g. 1.60 × 10⁻¹⁹)', unit: 'C' },
     ],
-    examNotes:
-      'Why semiconductors are used: n is much smaller than metals, so VH is much larger and easily measurable.',
+    note: 'Semiconductors are used because their $n$ is much smaller than in metals, so $V_H$ is much larger and easy to measure.',
   },
   {
     id: 'f_faraday_coil',
     topic: 'Electromagnetic Induction',
-    name: 'Peak Induced EMF in Rotating Coil',
-    latex: 'E_0 = B A N \\omega = B A N (2\\pi f)',
-    variables: [
-      { symbol: 'E₀', name: 'Peak induced e.m.f.', unit: 'V' },
-      { symbol: 'B', name: 'Magnetic flux density', unit: 'T' },
-      { symbol: 'A', name: 'Area of each turn', unit: 'm²' },
-      { symbol: 'N', name: 'Number of turns', unit: 'dimensionless' },
-      { symbol: 'f', name: 'Frequency of rotation', unit: 'Hz' },
+    name: 'Peak induced e.m.f. in a rotating coil',
+    equations: ['E_0 = B A N \\omega = B A N (2\\pi f)'],
+    symbols: [
+      { tex: 'E_0', typed: ['E₀'], meaning: 'Peak induced e.m.f.', unit: 'V' },
+      { tex: 'B', typed: ['B'], meaning: 'Magnetic flux density', unit: 'T' },
+      { tex: 'A', typed: ['A'], meaning: 'Area of each turn', unit: 'm²' },
+      { tex: 'N', typed: ['N'], meaning: 'Number of turns', unit: 'no unit' },
+      { tex: '\\omega', typed: ['ω'], meaning: 'Angular speed of the coil (2πf)', unit: 'rad s⁻¹' },
+      { tex: 'f', typed: ['f'], meaning: 'Frequency of rotation', unit: 'Hz' },
     ],
-    examNotes:
-      'Instantaneous emf is E = E₀ sin(ωt). Flux linkage is Φ_link = BAN cos(ωt). Note 90° phase shift!',
+    note: 'The instantaneous e.m.f. is $E = E_0 \\sin \\omega t$ and the flux linkage is $BAN \\cos \\omega t$, so they are 90° out of phase.',
   },
   {
     id: 'f_photoelectric',
     topic: 'Quantum Physics',
-    name: "Einstein's Photoelectric Equation",
-    latex: 'h f = \\Phi + \\frac{1}{2}m v_{max}^2 = \\Phi + e V_s',
-    variables: [
-      { symbol: 'hf', name: 'Incident photon energy', unit: 'J' },
-      { symbol: 'Φ', name: 'Work function energy', unit: 'J' },
-      { symbol: 'Vs', name: 'Stopping potential', unit: 'V' },
+    name: 'Einstein’s photoelectric equation',
+    equations: ['h f = \\Phi + \\tfrac{1}{2}m v_{\\text{max}}^2', 'h f = \\Phi + e V_s'],
+    symbols: [
+      { tex: 'hf', typed: ['hf'], meaning: 'Incident photon energy', unit: 'J' },
+      { tex: 'h', typed: ['h'], meaning: 'Planck constant (6.63 × 10⁻³⁴)', unit: 'J s' },
+      { tex: 'f', typed: ['f'], meaning: 'Frequency of the incident light', unit: 'Hz' },
+      { tex: '\\Phi', typed: ['Φ'], meaning: 'Work function energy', unit: 'J' },
+      { tex: 'm', typed: ['m'], meaning: 'Mass of an electron (9.11 × 10⁻³¹)', unit: 'kg' },
+      { tex: 'v_{\\text{max}}', typed: ['vmax'], meaning: 'Maximum speed of the emitted electrons', unit: 'm s⁻¹' },
+      { tex: 'e', typed: ['e'], meaning: 'Elementary charge (1.60 × 10⁻¹⁹)', unit: 'C' },
+      { tex: 'V_s', typed: ['Vs'], meaning: 'Stopping potential', unit: 'V' },
     ],
-    examNotes:
-      'Plotting Vs vs f gives a straight line with gradient = h/e and x-intercept = threshold frequency f₀.',
+    note: 'A graph of $V_s$ against $f$ is a straight line with gradient $h/e$ and $x$‑intercept equal to the threshold frequency $f_0$.',
   },
   {
     id: 'f_decay_law',
     topic: 'Nuclear Physics',
-    name: 'Radioactive Decay Law',
-    latex: 'A = \\lambda N \\quad\\text{and}\\quad N = N_0 e^{-\\lambda t}',
-    variables: [
-      { symbol: 'A', name: 'Activity', unit: 'Bq (s⁻¹)' },
-      { symbol: 'λ', name: 'Decay constant (ln 2 / t_1/2)', unit: 's⁻¹' },
-      { symbol: 'N', name: 'Number of undecayed nuclei remaining', unit: 'dimensionless' },
+    name: 'Radioactive decay law',
+    equations: ['A = \\lambda N', 'N = N_0\\, e^{-\\lambda t}'],
+    symbols: [
+      { tex: 'A', typed: ['A'], meaning: 'Activity', unit: 'Bq (s⁻¹)' },
+      { tex: '\\lambda', typed: ['λ'], meaning: 'Decay constant (ln 2 ÷ half-life)', unit: 's⁻¹' },
+      { tex: 'N', typed: ['N'], meaning: 'Number of undecayed nuclei remaining', unit: 'no unit' },
+      { tex: 'N_0', typed: ['N₀'], meaning: 'Number of undecayed nuclei at the start', unit: 'no unit' },
+      { tex: 't', typed: ['t'], meaning: 'Time since the start', unit: 's' },
     ],
-    examNotes:
-      'Ensure half-life is converted to SECONDS when calculating Activity in Becquerels (Bq)!',
+    note: 'Convert the half-life to seconds before calculating an activity in becquerels (Bq).',
   },
   {
     id: 'f_ultrasound_reflection',
     topic: 'Medical Physics',
-    name: 'Ultrasound Intensity Reflection Coefficient',
-    latex: '\\alpha = \\frac{I_r}{I_0} = \\frac{(Z_2 - Z_1)^2}{(Z_2 + Z_1)^2}',
-    variables: [
-      { symbol: 'α', name: 'Fraction of intensity reflected', unit: 'dimensionless' },
-      { symbol: 'Z₁, Z₂', name: 'Acoustic impedances (Z = ρc)', unit: 'kg m⁻² s⁻¹' },
+    name: 'Ultrasound intensity reflection coefficient',
+    equations: ['\\alpha = \\frac{I_r}{I_0} = \\frac{(Z_2 - Z_1)^2}{(Z_2 + Z_1)^2}'],
+    symbols: [
+      { tex: '\\alpha', typed: ['α'], meaning: 'Fraction of intensity reflected', unit: 'no unit' },
+      { tex: 'I_r,\\; I_0', typed: ['Ir', 'I₀'], meaning: 'Reflected and incident intensities', unit: 'W m⁻²' },
+      { tex: 'Z_1,\\; Z_2', typed: ['Z', 'Z₁', 'Z₂'], meaning: 'Acoustic impedances (Z = ρc)', unit: 'kg m⁻² s⁻¹' },
     ],
-    examNotes:
-      'Explains why coupling gel is needed: between air (Z=430) and skin (Z=1.6×10⁶), α ≈ 99.9% is reflected without gel.',
+    note: 'This is why coupling gel is needed. Between air $(Z = 430)$ and skin $(Z = 1.6 \\times 10^6)$, about 99.9% of the intensity is reflected without it.',
   },
   {
     id: 'f_hubble_law',
     topic: 'Astronomy & Cosmology',
-    name: "Hubble's Law & Redshift",
-    latex: 'v = H_0 d \\quad\\text{and}\\quad \\frac{\\Delta\\lambda}{\\lambda} \\approx \\frac{v}{c}',
-    variables: [
-      { symbol: 'v', name: 'Recession velocity of galaxy', unit: 'm s⁻¹' },
-      { symbol: 'H₀', name: 'Hubble constant (~2.4 × 10⁻¹⁸)', unit: 's⁻¹' },
-      { symbol: 'd', name: 'Distance to galaxy', unit: 'm' },
+    name: 'Hubble’s law and redshift',
+    equations: ['v = H_0\\, d', '\\frac{\\Delta\\lambda}{\\lambda} \\approx \\frac{v}{c}'],
+    symbols: [
+      { tex: 'v', typed: ['v'], meaning: 'Recession velocity of galaxy', unit: 'm s⁻¹' },
+      { tex: 'H_0', typed: ['H₀'], meaning: 'Hubble constant (about 2.4 × 10⁻¹⁸)', unit: 's⁻¹' },
+      { tex: 'd', typed: ['d'], meaning: 'Distance to galaxy', unit: 'm' },
+      { tex: '\\Delta\\lambda', typed: ['Δλ'], meaning: 'Increase in wavelength', unit: 'm' },
+      { tex: '\\lambda', typed: ['λ'], meaning: 'Wavelength emitted by the source', unit: 'm' },
+      { tex: 'c', typed: ['c'], meaning: 'Speed of light in free space (3.00 × 10⁸)', unit: 'm s⁻¹' },
     ],
-    examNotes:
-      '1 / H₀ gives estimate for the age of the Universe (assuming constant expansion rate).',
+    note: '$1/H_0$ gives an estimate of the age of the Universe, assuming a constant rate of expansion.',
   },
   {
     id: 'f_p5_uncertainty_log',
     topic: 'Paper 5 Analysis',
-    name: 'Uncertainty in Logarithmic Quantity',
-    latex: '\\Delta \\ln(x) = \\frac{\\Delta x}{x}',
-    variables: [
-      { symbol: 'Δln(x)', name: 'Absolute uncertainty in ln(x)', unit: 'dimensionless' },
-      { symbol: 'Δx', name: 'Absolute uncertainty in raw x', unit: 'same as x' },
-      { symbol: 'x', name: 'Raw measurement value', unit: 'units of x' },
+    name: 'Uncertainty in a natural logarithm',
+    equations: ['\\Delta (\\ln x) = \\frac{\\Delta x}{x}'],
+    symbols: [
+      { tex: '\\Delta (\\ln x)', typed: ['Δln(x)', 'ln'], meaning: 'Absolute uncertainty in ln(x)', unit: 'no unit' },
+      { tex: '\\Delta x', typed: ['Δx'], meaning: 'Absolute uncertainty in raw x', unit: 'same as x' },
+      { tex: 'x', typed: ['x'], meaning: 'Raw measurement value', unit: 'unit of x' },
     ],
-    examNotes:
-      'Standard Paper 5 Q2 rule: absolute uncertainty in natural log is fractional uncertainty of raw data.',
+    note: 'For Paper 5 Question 2: the absolute uncertainty in a natural log is the fractional uncertainty in the raw value.',
   },
 ];
 
-export const FormulaVault: React.FC = () => {
-  const [search, setSearch] = useState<string>('');
-  const [selectedTopic, setSelectedTopic] = useState<string>('All');
+const TOPICS = [...new Set(FORMULAE.map((f) => f.topic))];
 
-  const topics = ['All', ...Array.from(new Set(A2_FORMULAS.map((f) => f.topic)))];
+/** Folds subscripts (x₀ to x0), curly quotes and LaTeX punctuation, so what people type finds what they see. */
+const fold = (text: string) =>
+  text
+    .normalize('NFKC')
+    .replace(/[‘’]/g, "'")
+    .replace(/\\text|[\\{}_^$]/g, '');
 
-  const filtered = A2_FORMULAS.filter((f) => {
-    const matchesTopic = selectedTopic === 'All' || f.topic === selectedTopic;
-    const matchesSearch =
-      f.name.toLowerCase().includes(search.toLowerCase()) ||
-      f.topic.toLowerCase().includes(search.toLowerCase()) ||
-      f.examNotes.toLowerCase().includes(search.toLowerCase());
-    return matchesTopic && matchesSearch;
-  });
+const searchText = (f: Formula) =>
+  fold(
+    [f.name, f.topic, f.note, ...f.symbols.flatMap((s) => [s.tex, ...s.typed, s.meaning, s.unit])].join(' ')
+  ).toLowerCase();
 
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl border border-slate-800 bg-slate-900/60">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span>CIE 9702 Syllabus Data &amp; Formulae</span>
-            <span aria-hidden="true">·</span>
-            <span>Paper 4 &amp; Paper 5</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-cyan-400 font-mono">Formula Vault</span>
-          </div>
-          <h2 className="text-lg font-bold text-white tracking-tight mt-1">
-            Official A2 Formula &amp; Equation Repository
-          </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Complete mathematical formulations, SI units, variable dimensional analysis, and Cambridge examiner execution notes.
-          </p>
-        </div>
+/** One or two characters is most likely a symbol, where T and t differ. Anything else searches all the text. */
+function findFormulae(items: Formula[], search: string) {
+  const query = fold(search.trim());
+  if (!query) return items;
+  if (query.length <= 2) {
+    const bySymbol = items.filter((f) =>
+      f.symbols.some((s) => s.typed.some((typed) => fold(typed) === query))
+    );
+    if (bySymbol.length > 0) return bySymbol;
+  }
+  return items.filter((f) => searchText(f).includes(query.toLowerCase()));
+}
 
-        <div className="flex items-center gap-3 bg-slate-950 p-3 rounded-lg border border-slate-800 shrink-0">
-          <BookOpen className="w-6 h-6 text-cyan-400" />
-          <div className="text-xs">
-            <div className="font-semibold text-white">{A2_FORMULAS.length} Key Formulas</div>
-            <div className="text-slate-400">All A2 Topics Covered</div>
-          </div>
-        </div>
-      </div>
+const NoteText: React.FC<{ children: string }> = ({ children }) => (
+  <>
+    {children.split('$').map((part, i) => (i % 2 ? <MathTex key={i} math={part} className="whitespace-nowrap" /> : part))}
+  </>
+);
 
-      {/* Filter and Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full">
-          {topics.map((t) => (
-            <button
-              key={t}
-              onClick={() => setSelectedTopic(t)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
-                selectedTopic === t
-                  ? 'bg-cyan-950 text-cyan-200 border border-cyan-800'
-                  : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search equations or variables..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-8 pr-3 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-600"
+const FormulaEntry: React.FC<{ formula: Formula }> = ({ formula }) => (
+  <article className="grid gap-x-10 gap-y-5 py-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+    <div className="min-w-0">
+      <h3 className="font-semibold">{formula.name}</h3>
+      <div className="mt-4 space-y-3 text-lg sm:text-xl">
+        {formula.equations.map((equation) => (
+          <MathTex
+            key={equation}
+            math={`\\displaystyle ${equation}`}
+            className="block overflow-x-auto overflow-y-hidden py-1 whitespace-nowrap"
           />
-        </div>
-      </div>
-
-      {/* Grid of Formulas */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filtered.map((item) => (
-          <div
-            key={item.id}
-            className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4 text-xs flex flex-col justify-between"
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-white">{item.name}</span>
-                <span className="font-mono text-[11px] text-cyan-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                  {item.topic}
-                </span>
-              </div>
-
-              {/* KaTeX Equation Display */}
-              <div className="p-3.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center text-cyan-300 font-serif text-base overflow-x-auto">
-                <MathTex block math={item.latex} />
-              </div>
-
-              {/* Variables List */}
-              <div className="space-y-1 pt-1">
-                <div className="text-[11px] font-semibold text-slate-400">Variables &amp; SI Units:</div>
-                <div className="grid grid-cols-1 gap-1 text-[11px]">
-                  {item.variables.map((v, idx) => (
-                    <div key={idx} className="flex justify-between p-1.5 rounded bg-slate-950/60 border border-slate-800/60">
-                      <span className="font-mono text-slate-300">
-                        <strong>{v.symbol}</strong>: {v.name}
-                      </span>
-                      <span className="font-mono text-emerald-400 font-medium">[{v.unit}]</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Examiner Guidance */}
-            <div className="pt-2 border-t border-slate-800/80 text-[11px] text-slate-400 leading-relaxed bg-slate-950/40 p-2.5 rounded">
-              <strong className="text-cyan-400">Cambridge Exam Note:</strong> {item.examNotes}
-            </div>
-          </div>
         ))}
       </div>
+    </div>
+    <div className="min-w-0">
+      <table className="w-full text-sm">
+        <caption className="sr-only">Symbols in {formula.name}</caption>
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">Symbol</th>
+            <th scope="col">Meaning</th>
+            <th scope="col">Unit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {formula.symbols.map((s) => (
+            <tr key={s.tex} className="align-baseline">
+              <th scope="row" className="w-[4.75rem] py-1 pr-3 text-left sm:w-24 font-normal whitespace-nowrap">
+                <MathTex math={s.tex} />
+              </th>
+              <td className="py-1 pr-3">{s.meaning}</td>
+              <td className="py-1 text-right whitespace-nowrap text-pencil">{s.unit}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-3 border-t border-rule pt-3 text-pencil">
+        <NoteText>{formula.note}</NoteText>
+      </p>
+    </div>
+  </article>
+);
+
+export const FormulaVault: React.FC = () => {
+  const [search, setSearch] = useState('');
+  const [topic, setTopic] = useState('All');
+
+  const found = useMemo(
+    () => findFormulae(topic === 'All' ? FORMULAE : FORMULAE.filter((f) => f.topic === topic), search),
+    [search, topic]
+  );
+
+  const clear = () => {
+    setSearch('');
+    setTopic('All');
+  };
+
+  return (
+    <div>
+      <PageHeader title="Formulae">
+        {FORMULAE.length} equations for Papers 4 and 5, each with its symbols, units and one point to remember. This is a
+        selection, not the whole syllabus.
+      </PageHeader>
+
+      <div className="mb-5 grid gap-4 sm:max-w-2xl sm:grid-cols-2">
+        <Select
+          label="Topic"
+          value={topic}
+          onChange={setTopic}
+          options={[{ value: 'All', label: 'All topics' }, ...TOPICS.map((t) => ({ value: t, label: t }))]}
+        />
+        <SearchField
+          label="Search by name or symbol"
+          value={search}
+          onChange={setSearch}
+          placeholder="Hall voltage, ω, x₀…"
+        />
+      </div>
+
+      <p role="status" className="sr-only">
+        {found.length} of {FORMULAE.length} formulae shown
+      </p>
+
+      <Sheet>
+        {found.length === 0 ? (
+          <div className="py-6">
+            <p>
+              No formula matches “{search.trim()}”{topic !== 'All' && ` in ${topic}`}. Try the name of a quantity, its
+              symbol or its unit.
+            </p>
+            <Button className="mt-4" onClick={clear}>
+              Show all formulae
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-8">
+            {TOPICS.map((name) => {
+              const items = found.filter((f) => f.topic === name);
+              if (items.length === 0) return null;
+              return (
+                <section key={name}>
+                  <h2 className="border-b-2 border-ink pb-2 text-lg font-semibold tracking-tight">{name}</h2>
+                  <div className="divide-y divide-rule">
+                    {items.map((formula) => (
+                      <FormulaEntry key={formula.id} formula={formula} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </Sheet>
     </div>
   );
 };

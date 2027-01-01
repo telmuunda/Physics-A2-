@@ -7,6 +7,7 @@
 
 import { CIEDefinition } from '../data/cieDefinitions';
 import { QuestionPart } from '../data/paper4Types';
+import { readLooseUnits, readQuantities, readUnit } from './quantities';
 
 export interface RequirementCriterion {
   id: string;
@@ -167,38 +168,38 @@ function checkExaminerTraps(userText: string, def: CIEDefinition): string[] {
   // Gravitation & Electric field traps
   if (def.id.startsWith('grav_') || def.id.startsWith('elec_')) {
     if (def.term.includes('Potential') && !norm.includes('infinity')) {
-      traps.push("Fatal Omission: You must specify 'from infinity' (or work done from infinity).");
+      traps.push('Say where the work is done from: the definition needs “from infinity”.');
     }
     if ((def.term.includes('Field Strength') || def.term.includes('Potential')) && norm.includes('force') && !norm.includes('per unit')) {
-      traps.push("Fatal Error: Wrote 'force' instead of 'force per unit mass / charge'.");
+      traps.push('You wrote “force”. It has to be force per unit mass, or per unit charge.');
     }
   }
 
   // Astronomy traps
   if (def.id.includes('standard_candle')) {
     if (norm.includes('brightness') && !norm.includes('luminosity')) {
-      traps.push("Examiner Trap: Do not write 'known brightness' (brightness depends on distance). Cambridge requires 'known luminosity'.");
+      traps.push('Write “known luminosity”, not “known brightness”. Brightness depends on distance.');
     }
   }
 
   // Thermal traps
   if (def.id.includes('internal_energy')) {
     if (!norm.includes('random')) {
-      traps.push("Mark Penalty: Cambridge mark schemes strictly award B1 for 'random distribution' of energies.");
+      traps.push('Include “random distribution” of energies. It carries its own mark.');
     }
   }
 
   // Oscillations
   if (def.id.includes('shm')) {
     if (norm.includes('proportional') && !norm.includes('opposite') && !norm.includes('equilibrium') && !norm.includes('center')) {
-      traps.push("Mark Penalty: Must state acceleration is directed TOWARDS fixed point / OPPOSITE to displacement.");
+      traps.push('Give the direction: acceleration is towards the fixed point, opposite to displacement.');
     }
   }
 
   // Induction
   if (def.id.includes('faraday')) {
     if (norm.includes('flux') && !norm.includes('linkage') && !norm.includes('change')) {
-      traps.push("Precision Note: Cambridge requires 'rate of change of magnetic flux linkage' (not just flux).");
+      traps.push('Write “rate of change of magnetic flux linkage”, not just “flux”.');
     }
   }
 
@@ -225,7 +226,7 @@ export function smartEvaluateDefinition(
         note: 'Not attempted',
       })),
       detectedTraps: [],
-      feedback: 'No answer provided.',
+      feedback: 'There is no answer to mark yet. Write one, then mark it.',
     };
   }
 
@@ -263,7 +264,7 @@ export function smartEvaluateDefinition(
       missedGroups.push({
         criterion: synonyms[0],
         requiredPhrase: synonyms.join(' / '),
-        note: `Examiner requires this key concept: "${synonyms[0]}"`,
+        note: `The mark scheme asks for this point: "${synonyms[0]}"`,
       });
     }
   });
@@ -288,11 +289,17 @@ export function smartEvaluateDefinition(
 
   let feedback = '';
   if (awarded === def.marks && traps.length === 0) {
-    feedback = '🌟 Full marks awarded! All essential technical phrases and conditions satisfied according to the official Cambridge mark scheme.';
+    feedback = 'This earns full marks. Move on to the next definition.';
   } else if (awarded > 0) {
-    feedback = `Partial credit awarded (${awarded}/${def.marks} marks). You captured key concepts, but review the missed criteria below to secure full marks on Paper 4.`;
+    feedback =
+      awarded === def.marks
+        ? 'Your answer earns the marks, but read the points flagged below before you move on.'
+        : 'Part of your answer matches the mark scheme. Add the missing points below and try again.';
   } else {
-    feedback = 'Zero marks awarded. Essential technical conditions, relationships, or units were omitted.';
+    feedback =
+      matchedGroups.length > 0
+        ? 'Not enough of the definition is here to earn a mark. Add the missing points and try again.'
+        : 'The phrases that earn marks are missing. Read the points below, then try again.';
   }
 
   return {
@@ -321,7 +328,7 @@ export function smartEvaluateStructuredPart(
       isCorrect: false,
       keyPointsMatched: [],
       keyPointsMissed: part.keyPoints,
-      feedback: 'No answer provided.',
+      feedback: 'There is no answer to mark yet. Write one, then mark it.',
     };
   }
 
@@ -348,42 +355,44 @@ export function smartEvaluateStructuredPart(
   let numericDetails: StructuredPartEvaluation['numericDetails'] | undefined;
 
   if (part.calculatedAnswer) {
-    // Extract numbers from candidate text
-    const numberMatches = userAnswer.match(/[-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?/g);
+    const { tolerance } = part.calculatedAnswer;
     const expectedNum = parseFloat(part.calculatedAnswer.value);
-    let bestCandidate: number | undefined;
-    let withinTol = false;
+    const expectedUnit = readUnit(part.calculatedAnswer.unit).units[0] ?? { base: '', scale: 1 };
+    const isClose = (value: number) => Math.abs(value - expectedNum) / (Math.abs(expectedNum) || 1) <= tolerance;
 
-    if (numberMatches) {
-      for (const rawNum of numberMatches) {
-        const val = parseFloat(rawNum);
-        if (!isNaN(val)) {
-          const diff = Math.abs(val - expectedNum) / (Math.abs(expectedNum) || 1);
-          if (diff <= part.calculatedAnswer.tolerance) {
-            withinTol = true;
-            bestCandidate = val;
-            break;
-          }
-        }
-      }
-    }
+    // The unit has to belong to the number: 5030 m s⁻¹, or 5.03 km s⁻¹, but not 5030 m s⁻²
+    const quantities = readQuantities(userAnswer);
+    const complete = quantities.find(({ value, units }) =>
+      units.length > 0
+        ? units.some(({ base, scale }) => base === expectedUnit.base && isClose((value * scale) / expectedUnit.scale))
+        : expectedUnit.base === '' && isClose(value)
+    );
+    const valueOnly = quantities.filter(({ value }) => isClose(value));
+    const statedApart =
+      expectedUnit.base !== '' &&
+      valueOnly.some(({ units }) => units.length === 0) &&
+      readLooseUnits(userAnswer).some(({ base, scale }) => base === expectedUnit.base && scale === expectedUnit.scale);
 
-    // Check unit
-    const expectedUnit = part.calculatedAnswer.unit.toLowerCase().replace(/[\s⁻¹²³⁴]/g, '');
-    const candidateUnitClean = userAnswer.toLowerCase().replace(/[\s⁻¹²³⁴]/g, '');
-    const unitCorrect = candidateUnitClean.includes(expectedUnit) || candidateUnitClean.includes(part.calculatedAnswer.unit.toLowerCase());
+    const withinTol = complete !== undefined || valueOnly.length > 0;
+    const unitCorrect = complete !== undefined || statedApart;
+    const wrongUnit = valueOnly.find(({ written }) => written)?.written;
+    const unitAdvice = part.calculatedAnswer.unit
+      ? `Write it as ${part.calculatedAnswer.unit}.`
+      : 'This quantity has no unit.';
 
     numericMatched = withinTol;
     numericDetails = {
-      candidateValue: bestCandidate,
+      candidateValue: (complete ?? valueOnly[0])?.value,
       expectedValue: `${part.calculatedAnswer.value} ${part.calculatedAnswer.unit}`,
       unitCorrect,
       sfCorrect: true, // evaluated leniently for candidates
       note: withinTol
         ? unitCorrect
-          ? 'Numerical value and units correct within tolerance!'
-          : 'Numerical value correct, but ensure correct standard SI unit is written.'
-        : 'Numerical value does not match expected result within tolerance.',
+          ? 'The value and unit are correct.'
+          : wrongUnit
+            ? `The value is correct, but the unit ${wrongUnit} is wrong. ${unitAdvice}`
+            : `The value is correct, but the unit is missing or not recognised. ${unitAdvice}`
+        : 'No value within the accepted range was found.',
     };
   }
 
@@ -407,11 +416,11 @@ export function smartEvaluateStructuredPart(
   let feedback = '';
 
   if (isCorrect) {
-    feedback = '🌟 Full marks awarded! Excellent method, accuracy, and technical phrasing.';
+    feedback = 'Your answer matches the mark scheme. Compare your layout with the model answer.';
   } else if (awarded > 0) {
-    feedback = `Awarded ${awarded}/${part.marks} marks. You earned method / partial marks. Check the official solution for final precision.`;
+    feedback = 'Part of your answer matches the mark scheme. Use the missing points below to complete it.';
   } else {
-    feedback = 'Zero marks awarded. Review the Cambridge mark scheme and key points below.';
+    feedback = 'None of the marking points were found. Read the mark scheme below, then try again.';
   }
 
   return {

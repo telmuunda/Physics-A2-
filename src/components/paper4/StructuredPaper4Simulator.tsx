@@ -1,417 +1,453 @@
-import React, { useState, useMemo } from 'react';
-import { ChevronDown, ChevronUp, CheckCircle2, AlertCircle, HelpCircle, Award, Sparkles, Check, X, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Minus, X } from 'lucide-react';
 import { PAPER_4_QUESTIONS, Paper4Question, QuestionPart } from '../../data/paper4StructuredQuestions';
-import { MathTex } from '../MathTex';
 import { smartEvaluateStructuredPart, StructuredPartEvaluation } from '../../utils/markingEvaluator';
+import { typeset } from '../../utils/typeset';
+import { AnswerBox, Button, Choice, Marks, PageHeader, SearchField, Select, Sheet } from '../ui';
 
-export const StructuredPaper4Simulator: React.FC = () => {
-  const [selectedQuestionId, setSelectedQuestionId] = useState<string>(PAPER_4_QUESTIONS[0].id);
-  const [selectedTopic, setSelectedTopic] = useState<string>('All');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [revealedParts, setRevealedParts] = useState<Record<string, boolean>>({});
-  const [userInputs, setUserInputs] = useState<Record<string, string>>({});
-  const [awardedMarks, setAwardedMarks] = useState<Record<string, number>>({});
-  const [evaluations, setEvaluations] = useState<Record<string, StructuredPartEvaluation>>({});
+const ALL = 'All';
 
-  const topics = useMemo(() => {
-    const list = Array.from(new Set(PAPER_4_QUESTIONS.map((q) => q.topic)));
-    return ['All', ...list];
-  }, []);
+interface NumberedQuestion extends Paper4Question {
+  number: number;
+  /** Title without the "Q1. " the data starts it with. */
+  name: string;
+  marks: number;
+}
 
-  const filteredQuestions = useMemo(() => {
-    return PAPER_4_QUESTIONS.filter((q, idx) => {
-      const matchesTopic = selectedTopic === 'All' || q.topic === selectedTopic;
-      const qNumStr = `q${idx + 1}`;
-      const matchesSearch =
-        searchQuery === '' ||
-        q.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        q.topic.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        q.context.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        qNumStr.includes(searchQuery.toLowerCase());
-      return matchesTopic && matchesSearch;
-    });
-  }, [selectedTopic, searchQuery]);
+const QUESTIONS: NumberedQuestion[] = PAPER_4_QUESTIONS.map((q, i) => ({
+  ...q,
+  number: i + 1,
+  name: q.title.replace(/^Q\d+\.\s*/, ''),
+  marks: q.parts.reduce((sum, part) => sum + part.marks, 0),
+}));
 
-  const activeQuestion =
-    PAPER_4_QUESTIONS.find((q) => q.id === selectedQuestionId) ||
-    filteredQuestions[0] ||
-    PAPER_4_QUESTIONS[0];
+const TOTAL_MARKS = QUESTIONS.reduce((sum, q) => sum + q.marks, 0);
 
-  const activeIndexInAll = PAPER_4_QUESTIONS.findIndex((q) => q.id === activeQuestion.id);
+const TOPICS = [
+  { value: ALL, label: `All topics (${QUESTIONS.length})` },
+  ...Array.from(new Set(QUESTIONS.map((q) => q.topic))).map((topic) => ({
+    value: topic,
+    label: `${topic} (${QUESTIONS.filter((q) => q.topic === topic).length})`,
+  })),
+];
 
-  const handlePrevQuestion = () => {
-    if (activeIndexInAll > 0) {
-      setSelectedQuestionId(PAPER_4_QUESTIONS[activeIndexInAll - 1].id);
+const partKey = (question: Paper4Question, part: QuestionPart) => `${question.id}_${part.partId}`;
+
+/** "5.03e3" in the data reads as 5.03 × 10³. */
+const standardForm = (value: string) =>
+  typeset(
+    value.replace(/e([+-]?\d+)$/i, (_, exponent: string) => {
+      const digits = [...exponent.replace('+', '')].map((c) => (c === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)]));
+      return ` × 10${digits.join('')}`;
+    })
+  );
+
+const POINT = {
+  found: { Icon: Check, colour: 'text-tick', word: 'Found:' },
+  missing: { Icon: X, colour: 'text-marker', word: 'Missing:' },
+  unneeded: { Icon: Minus, colour: 'text-pencil', word: 'Not seen:' },
+};
+
+/** One marking point: the examiner's tick or cross, and the same thing in words. */
+const Point: React.FC<{ kind: keyof typeof POINT; word?: string; children: React.ReactNode }> = ({
+  kind,
+  word,
+  children,
+}) => {
+  const { Icon, colour, word: usual } = POINT[kind];
+  return (
+    <li className="flex gap-3">
+      <Icon aria-hidden="true" strokeWidth={3} className={`mt-1 size-5 shrink-0 ${colour}`} />
+      <span className="min-w-0">
+        <span className={colour}>{word ?? usual}</span> {children}
+      </span>
+    </li>
+  );
+};
+
+const Part: React.FC<{
+  part: QuestionPart;
+  answer: string;
+  onAnswer: (answer: string) => void;
+  evaluation?: StructuredPartEvaluation;
+  mark?: number;
+  onMark: (mark: number) => void;
+  onEvaluate: () => void;
+  revealed: boolean;
+  onReveal: (revealed: boolean) => void;
+}> = ({ part, answer, onAnswer, evaluation, mark, onMark, onEvaluate, revealed, onReveal }) => {
+  const id = useId();
+  const answerRef = useRef<HTMLTextAreaElement>(null);
+  const resultRef = useRef<HTMLHeadingElement>(null);
+  const [needsAnswer, setNeedsAnswer] = useState(false);
+  const calculated = part.calculatedAnswer;
+  const full = evaluation?.score === part.marks;
+
+  const handleMark = () => {
+    if (!answer.trim()) {
+      setNeedsAnswer(true);
+      answerRef.current?.focus();
+      return;
     }
+    onEvaluate();
+    // The result renders with this click, so focus it once React has committed.
+    requestAnimationFrame(() => resultRef.current?.focus());
   };
-
-  const handleNextQuestion = () => {
-    if (activeIndexInAll < PAPER_4_QUESTIONS.length - 1) {
-      setSelectedQuestionId(PAPER_4_QUESTIONS[activeIndexInAll + 1].id);
-    }
-  };
-
-  const toggleReveal = (partKey: string) => {
-    setRevealedParts((prev) => ({
-      ...prev,
-      [partKey]: !prev[partKey],
-    }));
-  };
-
-  const handleSmartCheck = (partKey: string, part: QuestionPart) => {
-    const input = userInputs[partKey] || '';
-    const result = smartEvaluateStructuredPart(input, part);
-    setEvaluations((prev) => ({
-      ...prev,
-      [partKey]: result,
-    }));
-    setAwardedMarks((prev) => ({
-      ...prev,
-      [partKey]: result.score,
-    }));
-    setRevealedParts((prev) => ({
-      ...prev,
-      [partKey]: true,
-    }));
-  };
-
-  const handleSetMark = (partKey: string, marks: number) => {
-    setAwardedMarks((prev) => ({
-      ...prev,
-      [partKey]: marks,
-    }));
-  };
-
-  const totalPossible = PAPER_4_QUESTIONS.reduce((acc, q) => acc + q.totalMarks, 0);
-  const totalEarned = Object.values(awardedMarks).reduce((acc, m) => acc + m, 0);
-  const percentage = Math.round((totalEarned / (totalPossible || 1)) * 100);
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner with 90+ Target Tracker */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl border border-slate-800 bg-slate-900/60">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span>CIE 9702 Paper 4 (A2 Structured)</span>
-            <span aria-hidden="true">·</span>
-            <span>2 Hours · 100 Marks</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-amber-400 font-mono">Target: 90+/100 (A*)</span>
-          </div>
-          <h2 className="text-lg font-bold text-white tracking-tight mt-1">
-            Exam Paper Practice &amp; Mark Scheme Examiner
-          </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Complete past paper structured questions. Every question uses official Cambridge marking nomenclature: <strong className="text-slate-200">[B]</strong> independent, <strong className="text-slate-200">[M]</strong> method, <strong className="text-slate-200">[A]</strong> accuracy, and <strong className="text-slate-200">[C]</strong> compensatory marks.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-4 bg-slate-950 p-3 rounded-lg border border-slate-800 shrink-0">
-          <div>
-            <div className="text-[11px] text-slate-400">Score Tracker</div>
-            <div className="text-base font-bold font-mono text-cyan-400">
-              {totalEarned} / {totalPossible} ({percentage}%)
-            </div>
-            <div className="text-[10px] text-slate-500">
-              {percentage >= 90 ? '🌟 Grade A* (90+ Pace)' : 'Target: 90% needed'}
-            </div>
-          </div>
-          <Award className="w-7 h-7 text-cyan-400" />
-        </div>
+    <li className="grid grid-cols-[4rem_minmax(0,1fr)] gap-y-4 border-t border-rule pt-6">
+      <h3 className="font-serif text-lg">
+        <span className="sr-only">Part </span>
+        {part.partId}
+      </h3>
+      <div className="flex items-end justify-between gap-4 font-serif text-lg">
+        <p className="min-w-0">{typeset(part.questionText)}</p>
+        <Marks n={part.marks} />
       </div>
 
-      {/* Topic Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
-          {topics.map((t) => (
-            <button
-              key={t}
-              onClick={() => setSelectedTopic(t)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors cursor-pointer ${
-                selectedTopic === t
-                  ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60 shadow-sm'
-                  : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-              }`}
-            >
-              {t}
-            </button>
-          ))}
+      <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
+        <label htmlFor={`${id}-answer`} className="mb-1 block text-sm text-pencil">
+          Your answer<span className="sr-only"> to part {part.partId}</span>
+        </label>
+        <AnswerBox
+          ref={answerRef}
+          id={`${id}-answer`}
+          rows={part.marks > 2 ? 4 : 3}
+          value={answer}
+          aria-invalid={needsAnswer || undefined}
+          aria-describedby={[needsAnswer && `${id}-error`, calculated && `${id}-hint`].filter(Boolean).join(' ') || undefined}
+          onChange={(e) => {
+            onAnswer(e.target.value);
+            setNeedsAnswer(false);
+          }}
+        />
+        {calculated && (
+          <p id={`${id}-hint`} className="mt-1 text-sm text-pencil">
+            You can type a power of ten as 10^-3.
+          </p>
+        )}
+        {needsAnswer && (
+          <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-marker">
+            Write an answer first, or show the mark scheme.
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+          <Button variant="primary" onClick={handleMark}>
+            Mark my answer
+          </Button>
+          <Button variant="quiet" className="-ml-1" aria-expanded={revealed} onClick={() => onReveal(!revealed)}>
+            {revealed ? 'Hide mark scheme' : 'Show mark scheme'}
+          </Button>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search 65 questions (e.g. Q48, Millikan, Fission)..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-600 w-56 sm:w-64 font-sans"
+        {evaluation && mark !== undefined && (
+          <section className="mt-7 space-y-4">
+            <div>
+              <h4
+                ref={resultRef}
+                tabIndex={-1}
+                className={`text-xl font-semibold tabular-nums outline-none ${
+                  mark === part.marks ? 'text-tick' : mark > 0 ? 'text-ochre' : 'text-marker'
+                }`}
+              >
+                {mark} of {part.marks} {part.marks === 1 ? 'mark' : 'marks'}
+              </h4>
+              <p className="mt-1 max-w-[65ch]">
+                {mark === evaluation.score
+                  ? evaluation.feedback
+                  : `You changed this from ${evaluation.score}. Check it against the mark scheme below.`}
+              </p>
+            </div>
+            <ul className="space-y-2">
+              {evaluation.numericDetails && (
+                <Point
+                  kind={evaluation.numericMatched && evaluation.numericDetails.unitCorrect ? 'found' : 'missing'}
+                  word="Final answer:"
+                >
+                  {typeset(evaluation.numericDetails.note)}
+                </Point>
+              )}
+              {evaluation.keyPointsMatched.map((point) => (
+                <Point key={point} kind="found">
+                  {typeset(point)}
+                </Point>
+              ))}
+              {evaluation.keyPointsMissed.map((point) => (
+                <Point key={point} kind={full ? 'unneeded' : 'missing'}>
+                  {typeset(point)}
+                </Point>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {(revealed || evaluation) && (
+          <div className="mt-5">
+            <Choice
+              label="Marks awarded"
+              options={Array.from({ length: part.marks + 1 }, (_, n) => ({ value: n, label: n }))}
+              value={mark ?? -1}
+              onChange={onMark}
             />
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={handlePrevQuestion}
-              disabled={activeIndexInAll <= 0}
-              className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-              title="Previous Question"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="text-xs font-mono text-cyan-400 px-1">
-              Q{activeIndexInAll + 1} / {PAPER_4_QUESTIONS.length}
-            </span>
-            <button
-              onClick={handleNextQuestion}
-              disabled={activeIndexInAll >= PAPER_4_QUESTIONS.length - 1}
-              className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-              title="Next Question"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
+        )}
 
-      {/* Question Switcher Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {filteredQuestions.map((q) => {
-          const originalIndex = PAPER_4_QUESTIONS.findIndex((item) => item.id === q.id);
-          const isSelected = selectedQuestionId === q.id;
-          return (
-            <button
-              key={q.id}
-              onClick={() => setSelectedQuestionId(q.id)}
-              className={`px-3.5 py-2 text-xs font-medium rounded-lg whitespace-nowrap transition-colors cursor-pointer ${
-                isSelected
-                  ? 'bg-cyan-900/90 text-cyan-100 border border-cyan-600 shadow-sm font-semibold'
-                  : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-              }`}
-            >
-              <span>Q{originalIndex + 1}. {q.topic}</span>
-              <span className="ml-1.5 text-slate-500">[{q.totalMarks}m]</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Active Question Display */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/80 overflow-hidden shadow-sm">
-        {/* Context Header */}
-        <div className="p-6 border-b border-slate-800 bg-slate-900">
-          <div className="flex items-center justify-between gap-3 text-xs text-slate-400 mb-2">
-            <span className="font-semibold text-cyan-400">{activeQuestion.topic}</span>
-            <span className="font-mono text-slate-300">Total: {activeQuestion.totalMarks} Marks</span>
+        {revealed && (
+          <div className="mt-7 space-y-6">
+            <section>
+              <h4 className="font-semibold">Mark scheme</h4>
+              <p className="mt-1 max-w-[70ch] font-serif text-lg whitespace-pre-line">{typeset(part.markScheme)}</p>
+            </section>
+            <section>
+              <h4 className="font-semibold">Model answer</h4>
+              <p className="mt-1 max-w-[70ch] font-serif text-lg whitespace-pre-line">{typeset(part.modelAnswer)}</p>
+              {calculated && (
+                <p className="mt-2 text-pencil">
+                  Final answer:{' '}
+                  <strong className="font-semibold text-ink">
+                    {standardForm(calculated.value)} {calculated.unit}
+                  </strong>{' '}
+                  to {calculated.sf} significant figures
+                </p>
+              )}
+            </section>
+            <section className="max-w-[70ch] border-l-[3px] border-marker pl-4">
+              <h4 className="font-semibold text-marker">Where marks are lost</h4>
+              <p className="mt-1">{typeset(part.examinerNotes)}</p>
+            </section>
           </div>
-          <h3 className="text-base font-bold text-white tracking-tight">
-            {activeQuestion.title}
-          </h3>
-          <p className="text-sm text-slate-300 mt-2 leading-relaxed font-serif bg-slate-950 p-4 rounded-lg border border-slate-800/80">
-            {activeQuestion.context}
+        )}
+      </div>
+    </li>
+  );
+};
+
+export const StructuredPaper4Simulator: React.FC = () => {
+  const [selectedId, setSelectedId] = useState(QUESTIONS[0].id);
+  const [topic, setTopic] = useState(ALL);
+  const [search, setSearch] = useState('');
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [marks, setMarks] = useState<Record<string, number>>({});
+  const [evaluations, setEvaluations] = useState<Record<string, StructuredPartEvaluation>>({});
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+
+  const questions = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return QUESTIONS.filter(
+      (q) =>
+        (topic === ALL || q.topic === topic) &&
+        [q.name, q.topic, q.context, `q${q.number}`].some((text) => text.toLowerCase().includes(query))
+    );
+  }, [topic, search]);
+
+  // A filter can hide the selected question. Show the first match, and return to the selection when it is cleared.
+  const position = Math.max(
+    0,
+    questions.findIndex((q) => q.id === selectedId)
+  );
+  const active = questions[position] as NumberedQuestion | undefined;
+
+  // Keep the open question in view inside the list, without scrolling the page.
+  useEffect(() => {
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>('[aria-current]');
+    if (!list || !item) return;
+    const top = item.offsetTop;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + item.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = top + item.offsetHeight - list.clientHeight;
+  }, [active?.id, questions]);
+
+  const step = (by: number) => {
+    const next = questions[position + by];
+    if (!next) return;
+    setSelectedId(next.id);
+    requestAnimationFrame(() => {
+      headingRef.current?.focus({ preventScroll: true });
+      headingRef.current?.scrollIntoView({ block: 'start' });
+    });
+  };
+
+  const clearFilters = () => {
+    setTopic(ALL);
+    setSearch('');
+  };
+
+  const evaluate = (question: Paper4Question, part: QuestionPart) => {
+    const key = partKey(question, part);
+    const result = smartEvaluateStructuredPart(answers[key] ?? '', part);
+    setEvaluations((prev) => ({ ...prev, [key]: result }));
+    setMarks((prev) => ({ ...prev, [key]: result.score }));
+    setRevealed((prev) => ({ ...prev, [key]: true }));
+  };
+
+  /** Marks earned on a question so far, or null if no part has been marked. */
+  const earnedOn = (question: Paper4Question) => {
+    const given = question.parts.map((part) => marks[partKey(question, part)]).filter((m) => m !== undefined);
+    return given.length > 0 ? given.reduce((sum, m) => sum + m, 0) : null;
+  };
+
+  let earned = 0;
+  let attempted = 0;
+  for (const question of QUESTIONS) {
+    for (const part of question.parts) {
+      const mark = marks[partKey(question, part)];
+      if (mark === undefined) continue;
+      earned += mark;
+      attempted += part.marks;
+    }
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="Structured questions"
+        aside={
+          <p className="text-pencil">
+            <strong className="text-lg font-semibold text-ink">{earned}</strong> of {attempted || TOTAL_MARKS} marks
+            {attempted > 0 && ' attempted'}
           </p>
+        }
+      >
+        Marking looks for key phrases and the final value, so it can miss a correct answer. Change the mark if yours
+        deserves a different one. In the schemes, B marks stand alone, M is for method, A for accuracy, and C for
+        working that a correct answer implies.
+      </PageHeader>
+
+      <div className="grid items-start gap-x-8 gap-y-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
+        <div className="min-w-0 lg:sticky lg:top-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+            <Select label="Topic" value={topic} onChange={setTopic} options={TOPICS} />
+            <SearchField
+              label="Search questions"
+              value={search}
+              onChange={setSearch}
+              placeholder="Q48, Millikan"
+            />
+          </div>
+
+          {active && (
+            <>
+              <Select
+                className="mt-4 lg:hidden"
+                label="Question"
+                value={active.id}
+                onChange={setSelectedId}
+                options={questions.map((q) => {
+                  const score = earnedOn(q);
+                  return {
+                    value: q.id,
+                    label: `${q.number}. ${q.name} ${score === null ? `[${q.marks}]` : `(${score} of ${q.marks})`}`,
+                  };
+                })}
+              />
+              <nav aria-label="Questions" className="mt-5 hidden lg:block">
+                <ol
+                  ref={listRef}
+                  className="relative max-h-[calc(100vh-25rem)] min-h-48 divide-y divide-rule overflow-y-auto border-y border-edge"
+                >
+                  {questions.map((q) => {
+                    const score = earnedOn(q);
+                    const isActive = q.id === active.id;
+                    return (
+                      <li key={q.id}>
+                        <button
+                          type="button"
+                          aria-current={isActive ? 'true' : undefined}
+                          onClick={() => {
+                            setSelectedId(q.id);
+                            window.scrollTo(0, 0);
+                          }}
+                          className={`grid min-h-11 w-full grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-x-2 border-l-[3px] py-2.5 pr-3 pl-2 text-left text-sm focus-visible:-outline-offset-3 ${
+                            isActive ? 'border-ink bg-paper font-semibold' : 'border-transparent hover:text-pen'
+                          }`}
+                        >
+                          <span className="tabular-nums">{q.number}</span>
+                          <span>{q.name}</span>
+                          {score === null ? (
+                            <Marks n={q.marks} className="font-normal! text-pencil" />
+                          ) : (
+                            <span className="font-semibold whitespace-nowrap tabular-nums">
+                              {score} of {q.marks}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </nav>
+            </>
+          )}
         </div>
 
-        {/* Question Parts */}
-        <div className="divide-y divide-slate-800/80 p-6 space-y-6">
-          {activeQuestion.parts.map((part) => {
-            const partKey = `${activeQuestion.id}_${part.partId}`;
-            const isRevealed = !!revealedParts[partKey];
-            const currentMark = awardedMarks[partKey] || 0;
-            const inputVal = userInputs[partKey] || '';
-
-            return (
-              <div key={part.partId} className="pt-6 first:pt-0 space-y-4">
-                {/* Part Header & Text */}
-                <div className="flex items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="font-mono text-xs font-bold text-cyan-400">
-                      Part {part.partId}
-                    </span>
-                    <p className="text-sm text-slate-100 font-medium leading-relaxed">
-                      {part.questionText}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-xs font-mono text-slate-400 bg-slate-950 px-2 py-1 rounded border border-slate-800">
-                    [{part.marks} {part.marks === 1 ? 'mark' : 'marks'}]
-                  </div>
-                </div>
-
-                {/* Candidate Workspace */}
-                <div className="space-y-2">
-                  <textarea
-                    rows={2}
-                    value={inputVal}
-                    onChange={(e) =>
-                      setUserInputs((prev) => ({
-                        ...prev,
-                        [partKey]: e.target.value,
-                      }))
-                    }
-                    placeholder="Type your derivation, explanation or calculation working here..."
-                    className="w-full p-3 text-xs bg-slate-950 border border-slate-800 rounded-lg text-slate-200 placeholder-slate-600 focus:outline-none focus:border-cyan-600 font-mono resize-y"
-                  />
-                </div>
-
-                {/* Actions & Mark Assessor */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleSmartCheck(partKey, part)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-700/80 hover:bg-cyan-600 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Smart Check &amp; Grade Working</span>
-                    </button>
-                    <button
-                      onClick={() => toggleReveal(partKey)}
-                      className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white px-2 py-1.5 transition-colors cursor-pointer"
-                    >
-                      {isRevealed ? (
-                        <>
-                          <ChevronUp className="w-3.5 h-3.5" />
-                          <span>Hide Scheme</span>
-                        </>
-                      ) : (
-                        <>
-                          <ChevronDown className="w-3.5 h-3.5" />
-                          <span>Show Official Scheme</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Marks Assessor */}
-                  {isRevealed && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-400">Awarded:</span>
-                      <div className="flex items-center gap-1">
-                        {Array.from({ length: part.marks + 1 }).map((_, m) => (
-                          <button
-                            key={m}
-                            onClick={() => handleSetMark(partKey, m)}
-                            className={`w-7 h-7 text-xs font-mono rounded border transition-colors cursor-pointer ${
-                              currentMark === m
-                                ? 'bg-cyan-600 text-white border-cyan-500 font-bold'
-                                : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
-                            }`}
-                          >
-                            {m}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Smart Evaluation Card if performed */}
-                {evaluations[partKey] && (
-                  <div className="p-3.5 rounded-lg bg-slate-900/90 border border-cyan-800/40 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-cyan-300 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>Smart Examiner Evaluation:</span>
-                      </span>
-                      <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
-                        {evaluations[partKey].score} / {part.marks} Marks
-                      </span>
-                    </div>
-                    <p className="text-slate-300 text-xs">{evaluations[partKey].feedback}</p>
-
-                    {evaluations[partKey].numericDetails && (
-                      <div className="text-[11px] p-2 rounded bg-slate-950 border border-slate-800 space-y-1">
-                        <div className="text-slate-400">
-                          Calculation Check:{' '}
-                          <span
-                            className={
-                              evaluations[partKey].numericMatched
-                                ? 'text-emerald-400 font-medium'
-                                : 'text-rose-400 font-medium'
-                            }
-                          >
-                            {evaluations[partKey].numericDetails?.note}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] pt-1">
-                      {evaluations[partKey].keyPointsMatched.length > 0 && (
-                        <div className="text-emerald-400 space-y-0.5">
-                          <span className="font-semibold">Key Points Detected:</span>
-                          <ul className="list-disc list-inside text-slate-300">
-                            {evaluations[partKey].keyPointsMatched.map((kp, idx) => (
-                              <li key={idx}>{kp}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {evaluations[partKey].keyPointsMissed.length > 0 && (
-                        <div className="text-amber-400 space-y-0.5">
-                          <span className="font-semibold">Required Method Points Missed:</span>
-                          <ul className="list-disc list-inside text-slate-300">
-                            {evaluations[partKey].keyPointsMissed.map((kp, idx) => (
-                              <li key={idx}>{kp}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Revealed Mark Scheme & Solution Details */}
-                {isRevealed && (
-                  <div className="p-4 rounded-lg bg-slate-950 border border-slate-800 space-y-4 text-xs animate-in fade-in duration-200">
-                    {/* Cambridge Official Mark Scheme */}
-                    <div className="space-y-1">
-                      <div className="text-cyan-400 font-semibold flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>CIE Official Mark Scheme [B/M/A/C marks]:</span>
-                      </div>
-                      <div className="p-3 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-xs whitespace-pre-line leading-relaxed">
-                        {part.markScheme}
-                      </div>
-                    </div>
-
-                    {/* Model Answer */}
-                    <div className="space-y-1">
-                      <div className="text-slate-400 font-semibold">
-                        Full Model Answer (for maximum marks):
-                      </div>
-                      <div className="p-3 rounded bg-slate-900/80 border border-slate-800 text-slate-300 font-serif leading-relaxed whitespace-pre-line text-xs">
-                        {part.modelAnswer}
-                      </div>
-                    </div>
-
-                    {/* Examiner Notes */}
-                    <div className="p-3 rounded bg-amber-950/20 border border-amber-900/40 text-slate-300 space-y-1">
-                      <div className="text-amber-400 font-medium flex items-center gap-1.5">
-                        <AlertCircle className="w-3.5 h-3.5" />
-                        <span>Examiner Report Insight &amp; Common Pitfalls:</span>
-                      </div>
-                      <p className="leading-relaxed">{part.examinerNotes}</p>
-                    </div>
-
-                    {/* Numerical Check if applicable */}
-                    {part.calculatedAnswer && (
-                      <div className="p-3 rounded bg-cyan-950/20 border border-cyan-900/40 text-cyan-200 flex items-center justify-between">
-                        <span>
-                          Expected Numerical Value:{' '}
-                          <strong className="font-mono">
-                            {part.calculatedAnswer.value} {part.calculatedAnswer.unit}
-                          </strong>
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          Required Significant Figures: {part.calculatedAnswer.sf} s.f.
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
+        {!active ? (
+          <Sheet>
+            <h2 className="text-lg font-semibold">No questions match “{search.trim()}”</h2>
+            <p className="mt-1 mb-4 text-pencil">
+              {topic === ALL
+                ? 'Try a shorter word, or a question number such as Q48.'
+                : `You are only searching ${topic}.`}
+            </p>
+            <Button onClick={clearFilters}>Clear search</Button>
+          </Sheet>
+        ) : (
+          <Sheet as="article">
+            <div className="grid grid-cols-[1.75rem_minmax(0,1fr)] sm:grid-cols-[4rem_minmax(0,1fr)]">
+              <span aria-hidden="true" className="font-serif text-lg font-semibold tabular-nums">
+                {active.number}
+              </span>
+              <div>
+                <h2 ref={headingRef} tabIndex={-1} className="scroll-mt-6 text-lg font-semibold outline-none">
+                  <span className="sr-only">Question {active.number}: </span>
+                  {active.name}
+                </h2>
+                <p className="mt-2 font-serif text-lg">{typeset(active.context)}</p>
               </div>
-            );
-          })}
-        </div>
+            </div>
+
+            <ol className="mt-7 space-y-8">
+              {active.parts.map((part) => {
+                const key = partKey(active, part);
+                return (
+                  <Part
+                    key={key}
+                    part={part}
+                    answer={answers[key] ?? ''}
+                    onAnswer={(answer) => setAnswers((prev) => ({ ...prev, [key]: answer }))}
+                    evaluation={evaluations[key]}
+                    mark={marks[key]}
+                    onMark={(mark) => setMarks((prev) => ({ ...prev, [key]: mark }))}
+                    onEvaluate={() => evaluate(active, part)}
+                    revealed={!!revealed[key]}
+                    onReveal={(value) => setRevealed((prev) => ({ ...prev, [key]: value }))}
+                  />
+                );
+              })}
+            </ol>
+
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-6">
+              <p className="text-pencil tabular-nums">
+                Total for question {active.number}: {earnedOn(active) !== null && `${earnedOn(active)} of `}
+                {active.marks} marks
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={position === 0} onClick={() => step(-1)}>
+                  <ChevronLeft aria-hidden="true" className="-ml-1 size-4" />
+                  Previous
+                </Button>
+                <Button disabled={position >= questions.length - 1} onClick={() => step(1)}>
+                  Next
+                  <ChevronRight aria-hidden="true" className="-mr-1 size-4" />
+                </Button>
+              </div>
+            </div>
+          </Sheet>
+        )}
       </div>
     </div>
   );

@@ -1,9 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Info, Sparkles } from 'lucide-react';
+import {
+  INK,
+  type CanvasView,
+  drawGraphPaper,
+  drawLabel,
+  drawVector,
+  prepareCanvas,
+  useFontsReady, useResizeCount,
+} from '../../utils/canvas';
 import { MathTex } from '../MathTex';
+import { Choice, Note, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
 
-// Helper to convert wavelength in nm to RGB hex color
-function nmToColor(wavelength: number): string {
+const W = 800;
+const H = 450;
+/** The screen drawn on the canvas shows this much of the real one. */
+const SCREEN_MM = 20;
+
+// Helper to convert wavelength in nm to RGB
+function nmToRgb(wavelength: number): [number, number, number] {
   let r = 0, g = 0, b = 0;
   if (wavelength >= 380 && wavelength < 440) {
     r = -(wavelength - 440) / (440 - 380);
@@ -35,7 +49,208 @@ function nmToColor(wavelength: number): string {
   const red = Math.round(255 * Math.pow(r * factor, 0.8));
   const green = Math.round(255 * Math.pow(g * factor, 0.8));
   const blue = Math.round(255 * Math.pow(b * factor, 0.8));
-  return `rgb(${red}, ${green}, ${blue})`;
+  return [red, green, blue];
+}
+
+/** Light intensity at a height on the screen, as a fraction of the central maximum. */
+function intensityAt(yMm: number, wavelengthNm: number, slitMm: number, distanceM: number) {
+  const perSlit = (Math.PI * yMm * 1e-3) / (wavelengthNm * 1e-9 * distanceM);
+  const interference = Math.pow(Math.cos(slitMm * 1e-3 * perSlit), 2);
+  // Single slit diffraction envelope, for slits 0.04 mm wide
+  const alpha = 0.04e-3 * perSlit;
+  const envelope = alpha === 0 ? 1 : Math.sin(alpha) / alpha;
+  return interference * envelope * envelope;
+}
+
+function drawDoubleSlit(
+  view: CanvasView,
+  p: { wavelength: number; slitDistance: number; screenDistance: number; fringeSpacingMm: number }
+) {
+  const { ctx, k } = view;
+  const top = 48;
+  const bottom = H - 18;
+  const midY = (top + bottom) / 2;
+  const slitsX = 130;
+  const screenX = 560;
+  const faceX = 592;
+  const faceW = 56;
+  const curveX = 676;
+  const curveW = 104;
+  const rgb = nmToRgb(p.wavelength);
+  const light = `rgb(${rgb.join(', ')})`;
+  const lightOnPaper = `rgb(${rgb.map((c) => Math.round(c * 0.75)).join(', ')})`; // the same hue, dark enough to see on white
+
+  const slitGap = 40 + p.slitDistance * 60;
+  const slits = [midY - slitGap / 2, midY + slitGap / 2];
+  const crest = (16 * p.wavelength) / 532; // spacing of the drawn wavefronts follows the wavelength
+
+  // Wavefronts: plane up to the slits, circular after them
+  ctx.save();
+  ctx.strokeStyle = lightOnPaper;
+  ctx.lineWidth = 1.5;
+  ctx.globalAlpha = 0.7;
+  ctx.beginPath();
+  for (let x = slitsX - crest; x > 16; x -= crest) {
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+  }
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.rect(slitsX, top, screenX - slitsX, bottom - top);
+  ctx.clip();
+  ctx.lineWidth = 1.2;
+  ctx.globalAlpha = 0.5;
+  for (const y of slits) {
+    for (let r = crest; r < screenX - slitsX + 60; r += crest) {
+      ctx.beginPath();
+      ctx.arc(slitsX, y, r, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Barrier and screen, side on
+  ctx.fillStyle = INK.ink;
+  const half = 4;
+  ctx.fillRect(slitsX - 3, top, 6, slits[0] - half - top);
+  ctx.fillRect(slitsX - 3, slits[0] + half, 6, slits[1] - slits[0] - 2 * half);
+  ctx.fillRect(slitsX - 3, slits[1] + half, 6, bottom - slits[1] - half);
+  ctx.fillRect(screenX - 3, top, 6, bottom - top);
+
+  // The screen face on, with its fringes
+  const mm = (bottom - top) / SCREEN_MM;
+  const intensity = (y: number) =>
+    intensityAt((y - midY) / mm, p.wavelength, p.slitDistance, p.screenDistance);
+  ctx.fillRect(faceX, top, faceW, bottom - top);
+  ctx.save();
+  ctx.fillStyle = light;
+  for (let y = top; y < bottom; y += 0.5) {
+    ctx.globalAlpha = intensity(y);
+    ctx.fillRect(faceX, y, faceW, 0.5);
+  }
+  ctx.restore();
+
+  // Intensity across the screen
+  ctx.strokeStyle = INK.ink;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(curveX, top);
+  ctx.lineTo(curveX, bottom);
+  ctx.stroke();
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let y = top; y <= bottom; y += 0.5) {
+    const x = curveX + intensity(y) * curveW;
+    if (y === top) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  const labelY = 22;
+  drawLabel(view, 'Slits', slitsX, labelY, { align: 'center' });
+  drawLabel(view, 'Screen', faceX + faceW / 2 - 6 * (k - 1), labelY, { align: 'center' });
+  drawLabel(view, 'Intensity', W - 8, labelY, { align: 'right' });
+
+  // One fringe spacing, when there is room to mark it
+  const spacing = p.fringeSpacingMm * mm;
+  if (spacing > 16 * k && spacing < (bottom - top) / 2 - 10) {
+    const x = screenX - 16;
+    ctx.fillStyle = INK.paper;
+    ctx.fillRect(x - 8, midY - spacing - 3, 14, spacing + 6);
+    ctx.strokeStyle = INK.ink;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x - 6, midY);
+    ctx.lineTo(x + 4, midY);
+    ctx.moveTo(x - 6, midY - spacing);
+    ctx.lineTo(x + 4, midY - spacing);
+    ctx.moveTo(x - 1, midY);
+    ctx.lineTo(x - 1, midY - spacing);
+    ctx.stroke();
+    drawLabel(view, 'x', x - 12, midY - spacing / 2, { align: 'right', weight: 600 });
+  }
+}
+
+function drawRefraction(
+  view: CanvasView,
+  p: { theta1: number; theta2: number | null; n1: number; n2: number }
+) {
+  const { ctx, k } = view;
+  const mid = { x: W / 2, y: H / 2 };
+  const ray = 200;
+
+  // The denser the medium, the darker its tint
+  for (const [n, y] of [
+    [p.n1, 0],
+    [p.n2, mid.y],
+  ]) {
+    ctx.fillStyle = `rgba(80, 87, 93, ${0.16 * (n - 1)})`;
+    ctx.fillRect(0, y, W, mid.y);
+  }
+
+  ctx.strokeStyle = INK.ink;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, mid.y);
+  ctx.lineTo(W, mid.y);
+  ctx.stroke();
+
+  // Normal
+  ctx.strokeStyle = INK.pencil;
+  ctx.setLineDash([5, 5]);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(mid.x, 14);
+  ctx.lineTo(mid.x, H - 14);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // A ray leaves the boundary at `angle` from the normal; side and way point it left or right, up or down
+  const drawRay = (angle: number, side: 1 | -1, way: 1 | -1, options: { inbound?: boolean; faint?: boolean }) => {
+    const far = { x: mid.x + side * ray * Math.sin(angle), y: mid.y + way * ray * Math.cos(angle) };
+    const half = { x: (mid.x + far.x) / 2, y: (mid.y + far.y) / 2 };
+    const color = options.faint ? INK.pencil : INK.ink;
+    const width = options.faint ? 1 : 2.5;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width * Math.min(k, 1.6);
+    ctx.beginPath();
+    ctx.moveTo(mid.x, mid.y);
+    ctx.lineTo(far.x, far.y);
+    ctx.stroke();
+    const [from, to] = options.inbound ? [far, half] : [mid, half];
+    drawVector(view, from, to, { color, width });
+  };
+
+  const drawAngle = (angle: number, side: 1 | -1, way: 1 | -1, text: string) => {
+    if (angle < 0.02) return;
+    const normal = (way * Math.PI) / 2;
+    const end = normal - side * way * angle;
+    ctx.strokeStyle = INK.ink;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(mid.x, mid.y, 46, normal, end, side * way > 0);
+    ctx.stroke();
+    // Inside the angle if it is wide enough, otherwise just beyond the ray
+    const reach = 46 + 13 * k;
+    const direction = angle > 0.32 * k ? angle / 2 : angle + 0.3 * Math.min(k, 1.4);
+    drawLabel(view, text, mid.x + side * reach * Math.sin(direction), mid.y + way * reach * Math.cos(direction), {
+      align: 'center',
+      weight: 600,
+    });
+  };
+
+  const total = p.theta2 === null;
+  drawRay(p.theta1, 1, -1, { faint: !total });
+  drawRay(p.theta1, -1, -1, { inbound: true });
+  if (p.theta2 !== null) drawRay(p.theta2, 1, 1, {});
+  drawAngle(p.theta1, -1, -1, 'θ₁');
+  if (p.theta2 !== null) drawAngle(p.theta2, 1, 1, 'θ₂');
+
+  drawLabel(view, `Medium 1, n = ${p.n1.toFixed(2)}`, 14, 9 + 9 * k);
+  drawLabel(view, `Medium 2, n = ${p.n2.toFixed(2)}`, 14, H - 9 - 9 * k);
+  if (total) {
+    drawLabel(view, 'Total internal reflection', mid.x, mid.y + 40 + 8 * k, { align: 'center', size: 16, weight: 600 });
+  }
 }
 
 export const WaveOpticsSimulation: React.FC = () => {
@@ -44,470 +259,258 @@ export const WaveOpticsSimulation: React.FC = () => {
   // Double Slit parameters
   const [wavelength, setWavelength] = useState<number>(532); // nm (green laser)
   const [slitDistance, setSlitDistance] = useState<number>(0.25); // mm
-  const [screenDistance, setScreenDistance] = useState<number>(1.2); // meters
+  const [screenDistance, setScreenDistance] = useState<number>(1.2); // metres
 
   // Snell parameters
   const [incidentAngle, setIncidentAngle] = useState<number>(45); // degrees
   const [n1, setN1] = useState<number>(1.0); // Medium 1
   const [n2, setN2] = useState<number>(1.52); // Medium 2
 
+  const resized = useResizeCount();
+  const fontsReady = useFontsReady();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Fringe spacing: Delta y = (lambda * L) / d
-  // lambda in meters = wavelength * 1e-9
-  // d in meters = slitDistance * 1e-3
-  // L in meters = screenDistance
-  const fringeSpacingMm =
-    ((wavelength * 1e-6 * screenDistance) / slitDistance); // in mm
+  // Fringe spacing x = λD / a, with every length in millimetres
+  const fringeSpacingMm = (wavelength * 1e-6 * (screenDistance * 1e3)) / slitDistance;
 
   // Snell calculations
   const theta1Rad = (incidentAngle * Math.PI) / 180;
   const sinTheta2 = (n1 * Math.sin(theta1Rad)) / n2;
   const isTIR = sinTheta2 > 1.0;
-  const theta2Deg = isTIR ? 0 : (Math.asin(sinTheta2) * 180) / Math.PI;
+  const theta2Rad = isTIR ? null : Math.asin(sinTheta2);
   const criticalAngleDeg = n1 > n2 ? (Math.asin(n2 / n1) * 180) / Math.PI : null;
 
-  const laserColor = nmToColor(wavelength);
-
-  // Canvas drawing
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.fillStyle = '#090e1a';
-    ctx.fillRect(0, 0, w, h);
-
+    const view = prepareCanvas(canvasRef.current, W, H);
+    if (!view) return;
+    drawGraphPaper(view.ctx, W, H);
     if (mode === 'double_slit') {
-      // Draw Double Slit simulation
-      const slitBarrierX = 140;
-      const screenX = w - 120;
-      const midY = h / 2;
-
-      // Draw incoming plane wavefronts
-      ctx.strokeStyle = laserColor;
-      ctx.lineWidth = 1.5;
-      ctx.globalAlpha = 0.5;
-      for (let x = 30; x < slitBarrierX; x += 18) {
-        ctx.beginPath();
-        ctx.moveTo(x, 40);
-        ctx.lineTo(x, h - 40);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1.0;
-
-      // Draw Barrier with 2 slits
-      const slitSepPx = 40 + slitDistance * 60;
-      const s1Y = midY - slitSepPx / 2;
-      const s2Y = midY + slitSepPx / 2;
-      const slitWidth = 6;
-
-      ctx.fillStyle = '#334155';
-      // top part
-      ctx.fillRect(slitBarrierX - 3, 20, 6, s1Y - slitWidth / 2 - 20);
-      // middle part
-      ctx.fillRect(
-        slitBarrierX - 3,
-        s1Y + slitWidth / 2,
-        6,
-        s2Y - slitWidth / 2 - (s1Y + slitWidth / 2)
-      );
-      // bottom part
-      ctx.fillRect(slitBarrierX - 3, s2Y + slitWidth / 2, 6, h - 20 - (s2Y + slitWidth / 2));
-
-      // Draw wave ripples radiating from the two slits
-      const numWaves = 14;
-      const waveSpacing = 16;
-      ctx.strokeStyle = laserColor;
-      ctx.lineWidth = 1.2;
-      ctx.globalAlpha = 0.25;
-
-      for (let i = 1; i <= numWaves; i++) {
-        const r = i * waveSpacing;
-        ctx.beginPath();
-        ctx.arc(slitBarrierX, s1Y, r, -Math.PI / 2.3, Math.PI / 2.3);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(slitBarrierX, s2Y, r, -Math.PI / 2.3, Math.PI / 2.3);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1.0;
-
-      // Draw detector screen
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(screenX, 20, 10, h - 40);
-
-      // Draw Interference Intensity Pattern along detector screen
-      ctx.strokeStyle = laserColor;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-
-      const screenH = h - 60;
-      const maxIntensityW = 85;
-
-      for (let py = 30; py <= h - 30; py += 1.5) {
-        const yOffsetMm = ((py - midY) / screenH) * 20; // scale
-        // Phase difference beta = (pi * d * y) / (lambda * L)
-        const beta = (Math.PI * (slitDistance * 1e-3) * (yOffsetMm * 1e-3)) / (wavelength * 1e-9 * screenDistance);
-        const intensity = Math.pow(Math.cos(beta), 2);
-
-        // Single slit diffraction envelope
-        const alpha = (Math.PI * (0.04 * 1e-3) * (yOffsetMm * 1e-3)) / (wavelength * 1e-9 * screenDistance);
-        const sinc = alpha === 0 ? 1 : Math.sin(alpha) / alpha;
-        const totalI = intensity * Math.pow(sinc, 2);
-
-        const px = screenX + 15 + totalI * maxIntensityW;
-        if (py === 30) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-
-      // Draw screen light fringes visualization
-      for (let py = 30; py <= h - 30; py += 2) {
-        const yOffsetMm = ((py - midY) / screenH) * 20;
-        const beta = (Math.PI * (slitDistance * 1e-3) * (yOffsetMm * 1e-3)) / (wavelength * 1e-9 * screenDistance);
-        const intensity = Math.pow(Math.cos(beta), 2);
-        ctx.fillStyle = laserColor;
-        ctx.globalAlpha = Math.max(0, Math.min(1, intensity * 0.9));
-        ctx.fillRect(screenX + 2, py, 6, 2);
-      }
-      ctx.globalAlpha = 1.0;
-
-      // Screen label
-      ctx.fillStyle = '#64748b';
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillText('Projection Screen', screenX - 30, h - 12);
-      ctx.fillText('Intensity Profile I(y)', screenX + 18, 25);
+      drawDoubleSlit(view, { wavelength, slitDistance, screenDistance, fringeSpacingMm });
     } else {
-      // Snell's Law Refraction
-      const midX = w / 2;
-      const midY = h / 2;
-
-      // Medium 1 (top)
-      ctx.fillStyle = '#090e1a';
-      ctx.fillRect(0, 0, w, midY);
-
-      // Medium 2 (bottom, tinted based on refractive index)
-      ctx.fillStyle = `rgba(14, 165, 233, ${Math.min(0.25, 0.08 * n2)})`;
-      ctx.fillRect(0, midY, w, h - midY);
-
-      // Interface line
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, midY);
-      ctx.lineTo(w, midY);
-      ctx.stroke();
-
-      // Normal line (vertical dashed)
-      ctx.strokeStyle = '#64748b';
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(midX, 20);
-      ctx.lineTo(midX, h - 20);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Ray lengths
-      const rayLen = 170;
-
-      // Incident ray (from medium 1 down to origin)
-      const incX = midX - rayLen * Math.sin(theta1Rad);
-      const incY = midY - rayLen * Math.cos(theta1Rad);
-
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(incX, incY);
-      ctx.lineTo(midX, midY);
-      ctx.stroke();
-
-      // Reflected ray (in medium 1)
-      const reflX = midX + rayLen * Math.sin(theta1Rad);
-      const reflY = midY - rayLen * Math.cos(theta1Rad);
-
-      ctx.strokeStyle = isTIR ? '#f59e0b' : 'rgba(245, 158, 11, 0.4)';
-      ctx.lineWidth = isTIR ? 2.5 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(midX, midY);
-      ctx.lineTo(reflX, reflY);
-      ctx.stroke();
-
-      // Refracted ray (in medium 2)
-      if (!isTIR) {
-        const theta2Rad = (theta2Deg * Math.PI) / 180;
-        const refrX = midX + rayLen * Math.sin(theta2Rad);
-        const refrY = midY + rayLen * Math.cos(theta2Rad);
-
-        ctx.strokeStyle = '#06b6d4';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(midX, midY);
-        ctx.lineTo(refrX, refrY);
-        ctx.stroke();
-      }
-
-      // Labels
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '12px ui-sans-serif, system-ui';
-      ctx.fillText(`Medium 1 (n = ${n1.toFixed(2)})`, 30, 40);
-      ctx.fillText(`Medium 2 (n = ${n2.toFixed(2)})`, 30, midY + 40);
-
-      if (isTIR) {
-        ctx.fillStyle = '#ef4444';
-        ctx.font = '13px ui-sans-serif, system-ui, font-semibold';
-        ctx.fillText('TOTAL INTERNAL REFLECTION (θ₁ ≥ θ_c)', midX + 30, midY - 30);
-      }
+      drawRefraction(view, { theta1: theta1Rad, theta2: theta2Rad, n1, n2 });
     }
   }, [
     mode,
     wavelength,
     slitDistance,
     screenDistance,
-    incidentAngle,
+    fringeSpacingMm,
     n1,
     n2,
-    laserColor,
     theta1Rad,
-    theta2Deg,
-    isTIR,
+    theta2Rad,
+    fontsReady,
+    resized,
   ]);
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Zone 1: Interactive Stage */}
-      <div className="lg:col-span-8 flex flex-col gap-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-sm">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900/90">
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-medium text-slate-200">
-                {mode === 'double_slit' ? "Young's Double-Slit Experiment" : "Snell's Law of Refraction"}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Wave Optics</span>
-            </div>
-            {/* Mode Switcher */}
-            <div className="flex items-center gap-1 p-1 bg-slate-950 rounded-lg border border-slate-800">
-              <button
-                onClick={() => setMode('double_slit')}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
-                  mode === 'double_slit'
-                    ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Wave Interference
-              </button>
-              <button
-                onClick={() => setMode('snell')}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
-                  mode === 'snell'
-                    ? 'bg-cyan-900/80 text-cyan-200 border border-cyan-700/60'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Refraction & TIR
-              </button>
-            </div>
-          </div>
+  const modeChoice = (
+    <Choice
+      label="Experiment"
+      value={mode}
+      onChange={setMode}
+      options={[
+        { value: 'double_slit', label: 'Double slit' },
+        { value: 'snell', label: 'Refraction' },
+      ]}
+    />
+  );
 
-          <div className="relative w-full aspect-[16/9] max-h-[440px] bg-slate-950">
-            <canvas ref={canvasRef} width={800} height={450} className="w-full h-full block" />
-          </div>
-
-          {/* Real-time stats bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-900/80 border-t border-slate-800 text-xs">
-            {mode === 'double_slit' ? (
-              <>
-                <div>
-                  <div className="text-slate-400">Wavelength (<MathTex math="\lambda" />)</div>
-                  <div className="font-mono text-sm text-cyan-400 tabular-nums">
-                    {wavelength} nm
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-400">Fringe Spacing (<MathTex math="\Delta y" />)</div>
-                  <div className="font-mono text-sm text-emerald-400 tabular-nums">
-                    {fringeSpacingMm.toFixed(3)} mm
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-400">Screen Distance (<MathTex math="L" />)</div>
-                  <div className="font-mono text-sm text-slate-200 tabular-nums">
-                    {screenDistance.toFixed(2)} m
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <div>
-                  <div className="text-slate-400">Incident Angle (<MathTex math="\theta_1" />)</div>
-                  <div className="font-mono text-sm text-amber-400 tabular-nums">
-                    {incidentAngle.toFixed(1)}°
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-400">Refracted Angle (<MathTex math="\theta_2" />)</div>
-                  <div className="font-mono text-sm text-cyan-400 tabular-nums">
-                    {isTIR ? 'TIR (No refraction)' : `${theta2Deg.toFixed(1)}°`}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-400">Critical Angle (<MathTex math="\theta_c" />)</div>
-                  <div className="font-mono text-sm text-slate-200 tabular-nums">
-                    {criticalAngleDeg ? `${criticalAngleDeg.toFixed(1)}°` : 'None (n₁ < n₂)'}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Zone 2: Control & Concept Deck */}
-      <div className="lg:col-span-4 flex flex-col gap-4">
-        {mode === 'double_slit' ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-white tracking-tight">Interference Controls</h2>
-
-            {/* Wavelength Slider */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-300">Wavelength (<MathTex math="\lambda" />)</span>
-                <span className="font-mono text-cyan-400 tabular-nums">{wavelength} nm</span>
-              </div>
-              <input
-                type="range"
-                min="400"
-                max="700"
-                step="1"
+  if (mode === 'double_slit') {
+    return (
+      <SimLayout
+        title="Double-slit interference"
+        intro="Change the wavelength, slit separation or screen distance and watch the bright fringes spread out or close up."
+        stage={
+          <SimCanvas
+            ref={canvasRef}
+            width={W}
+            height={H}
+            label={`Light passing through two slits and overlapping on a screen, which shows bright fringes ${fringeSpacingMm.toFixed(2)} mm apart and a graph of their intensity.`}
+          />
+        }
+        actions={modeChoice}
+        readouts={
+          <Readouts
+            items={[
+              { label: 'Fringe spacing', value: `${fringeSpacingMm.toFixed(2)} mm` },
+              { label: 'Wavelength', value: `${wavelength} nm` },
+              { label: 'Height of screen shown', value: `${SCREEN_MM} mm` },
+            ]}
+          />
+        }
+        controls={
+          <>
+            <div>
+              <Slider
+                label={
+                  <>
+                    Wavelength <MathTex math="\lambda" />
+                  </>
+                }
+                display={`${wavelength} nm`}
+                min={400}
+                max={700}
+                step={1}
                 value={wavelength}
-                onChange={(e) => setWavelength(Number(e.target.value))}
-                className="w-full cursor-pointer accent-cyan-500"
+                onChange={setWavelength}
               />
               <div
-                className="h-2 rounded-full w-full border border-slate-800"
-                style={{ backgroundColor: laserColor }}
+                aria-hidden="true"
+                className="h-3 border border-edge"
+                style={{ background: `rgb(${nmToRgb(wavelength).join(', ')})` }}
               />
             </div>
-
-            {/* Slit Separation Slider */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-300">Slit Separation (<MathTex math="d" />)</span>
-                <span className="font-mono text-amber-400 tabular-nums">{slitDistance.toFixed(2)} mm</span>
-              </div>
-              <input
-                type="range"
-                min="0.1"
-                max="0.8"
-                step="0.02"
-                value={slitDistance}
-                onChange={(e) => setSlitDistance(Number(e.target.value))}
-                className="w-full cursor-pointer accent-amber-500"
-              />
-            </div>
-
-            {/* Screen Distance Slider */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-300">Screen Distance (<MathTex math="L" />)</span>
-                <span className="font-mono text-emerald-400 tabular-nums">{screenDistance.toFixed(2)} m</span>
-              </div>
-              <input
-                type="range"
-                min="0.5"
-                max="3.0"
-                step="0.1"
-                value={screenDistance}
-                onChange={(e) => setScreenDistance(Number(e.target.value))}
-                className="w-full cursor-pointer accent-emerald-500"
-              />
-            </div>
-
-            <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 space-y-2 text-xs">
-              <div className="text-slate-400">Fringe Spacing Formula:</div>
-              <div className="text-cyan-300">
-                <MathTex block math="\Delta y = \frac{\lambda L}{d}" />
-              </div>
-              <p className="text-slate-400 text-[11px]">
-                Notice that increasing wavelength <MathTex math="\lambda" /> or screen distance <MathTex math="L" /> spreads the fringes further apart, while increasing slit separation <MathTex math="d" /> packs them closer together.
+            <Slider
+              label={
+                <>
+                  Slit separation <MathTex math="a" />
+                </>
+              }
+              display={`${slitDistance.toFixed(2)} mm`}
+              min={0.1}
+              max={0.8}
+              step={0.02}
+              value={slitDistance}
+              onChange={setSlitDistance}
+            />
+            <Slider
+              label={
+                <>
+                  Distance to screen <MathTex math="D" />
+                </>
+              }
+              display={`${screenDistance.toFixed(2)} m`}
+              min={0.5}
+              max={3}
+              step={0.1}
+              value={screenDistance}
+              onChange={setScreenDistance}
+              hint="The slits and waves are not drawn to scale. The fringes are."
+            />
+          </>
+        }
+        notes={
+          <>
+            <Note title="Fringe spacing">
+              <MathTex block math="\lambda = \frac{ax}{D} \implies x = \frac{\lambda D}{a}" />
+              <p className="text-pencil">
+                A longer wavelength or a more distant screen spreads the fringes. Slits further apart bring them closer
+                together.
               </p>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-white tracking-tight">Refraction Controls</h2>
+            </Note>
+            <Note title="Where the bright fringes fall">
+              <MathTex block math="\text{path difference} = n\lambda" />
+              <p className="text-pencil">
+                Waves from the two slits arrive in phase there and add up. Halfway between, they arrive in antiphase and
+                cancel.
+              </p>
+            </Note>
+          </>
+        }
+      />
+    );
+  }
 
-            {/* Incident Angle */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-300">Angle of Incidence (<MathTex math="\theta_1" />)</span>
-                <span className="font-mono text-amber-400 tabular-nums">{incidentAngle}°</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="85"
-                step="1"
-                value={incidentAngle}
-                onChange={(e) => setIncidentAngle(Number(e.target.value))}
-                className="w-full cursor-pointer accent-amber-500"
-              />
-            </div>
-
-            {/* Medium 1 index */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-300">Medium 1 Refractive Index (<MathTex math="n_1" />)</span>
-                <span className="font-mono text-slate-200 tabular-nums">{n1.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="1.0"
-                max="2.5"
-                step="0.05"
-                value={n1}
-                onChange={(e) => setN1(Number(e.target.value))}
-                className="w-full cursor-pointer accent-slate-400"
-              />
-            </div>
-
-            {/* Medium 2 index */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-300">Medium 2 Refractive Index (<MathTex math="n_2" />)</span>
-                <span className="font-mono text-cyan-400 tabular-nums">{n2.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="1.0"
-                max="2.5"
-                step="0.05"
-                value={n2}
-                onChange={(e) => setN2(Number(e.target.value))}
-                className="w-full cursor-pointer accent-cyan-500"
-              />
-            </div>
-
-            <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 space-y-2 text-xs">
-              <div className="text-slate-400">Snell's Law:</div>
-              <div className="text-cyan-300">
-                <MathTex block math="n_1 \sin\theta_1 = n_2 \sin\theta_2" />
-              </div>
-              <div className="text-slate-400 pt-1">Critical Angle (for <MathTex math="n_1 > n_2" />):</div>
-              <div className="text-amber-300">
-                <MathTex block math="\theta_c = \arcsin\left(\frac{n_2}{n_1}\right)" />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+  return (
+    <SimLayout
+      title="Refraction at a boundary"
+      intro="Make medium 1 the denser one, then increase the angle of incidence until no light gets through."
+      stage={
+        <SimCanvas
+          ref={canvasRef}
+          width={W}
+          height={H}
+          label={
+            theta2Rad === null
+              ? `A ray meeting a boundary at ${incidentAngle}° to the normal and reflecting completely.`
+              : `A ray meeting a boundary at ${incidentAngle}° to the normal and refracting at ${((theta2Rad * 180) / Math.PI).toFixed(1)}°, with a weak reflected ray.`
+          }
+        />
+      }
+      actions={modeChoice}
+      readouts={
+        <Readouts
+          items={[
+            {
+              label: 'Angle of refraction',
+              value: theta2Rad === null ? 'No refracted ray' : `${((theta2Rad * 180) / Math.PI).toFixed(1)}°`,
+            },
+            {
+              label: 'Critical angle',
+              value: criticalAngleDeg === null ? 'None' : `${criticalAngleDeg.toFixed(1)}°`,
+            },
+            {
+              label: 'What happens',
+              value:
+                theta2Rad === null
+                  ? 'Total internal reflection'
+                  : incidentAngle === 0 || n1 === n2
+                    ? 'Passes straight through'
+                    : n2 > n1
+                      ? 'Bends towards the normal'
+                      : 'Bends away from the normal',
+            },
+          ]}
+        />
+      }
+      controls={
+        <>
+          <Slider
+            label={
+              <>
+                Angle of incidence <MathTex math="\theta_1" />
+              </>
+            }
+            display={`${incidentAngle}°`}
+            min={0}
+            max={85}
+            step={1}
+            value={incidentAngle}
+            onChange={setIncidentAngle}
+          />
+          <Slider
+            label={
+              <>
+                Medium 1 index <MathTex math="n_1" />
+              </>
+            }
+            display={n1.toFixed(2)}
+            min={1}
+            max={2.5}
+            step={0.05}
+            value={n1}
+            onChange={setN1}
+          />
+          <Slider
+            label={
+              <>
+                Medium 2 index <MathTex math="n_2" />
+              </>
+            }
+            display={n2.toFixed(2)}
+            min={1}
+            max={2.5}
+            step={0.05}
+            value={n2}
+            onChange={setN2}
+          />
+        </>
+      }
+      notes={
+        <>
+          <Note title="Snell's law">
+            <MathTex block math="n_1\sin\theta_1 = n_2\sin\theta_2" />
+            <p className="text-pencil">Both angles are measured from the normal, not from the boundary.</p>
+          </Note>
+          <Note title="Critical angle">
+            <MathTex block math="\sin\theta_c = \frac{n_2}{n_1} \qquad (n_1 > n_2)" />
+            <p className="text-pencil">
+              Beyond this angle there is no refracted ray, so all of the light reflects. It happens only when light
+              starts in the denser medium.
+            </p>
+          </Note>
+        </>
+      }
+    />
   );
 };
