@@ -1,37 +1,36 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Minus, X } from 'lucide-react';
-import { PAPER_4_QUESTIONS, Paper4Question, QuestionPart } from '../../data/paper4StructuredQuestions';
-import { smartEvaluateStructuredPart, StructuredPartEvaluation } from '../../utils/markingEvaluator';
-import { typeset } from '../../utils/typeset';
-import { AnswerBox, Button, Choice, Marks, PageHeader, SearchField, Select, Sheet } from '../ui';
+import type { Paper4Question as StructuredQuestion, QuestionPart } from '../data/paper4Types';
+import { smartEvaluateStructuredPart, StructuredPartEvaluation } from '../utils/markingEvaluator';
+import { typeset } from '../utils/typeset';
+import { AnswerBox, Button, Choice, Marks, PageHeader, SearchField, Select, Sheet } from './ui';
 
 const ALL = 'All';
 
-interface NumberedQuestion extends Paper4Question {
+interface NumberedQuestion extends StructuredQuestion {
   number: number;
   /** Title without the "Q1. " the data starts it with. */
   name: string;
   marks: number;
 }
 
-const QUESTIONS: NumberedQuestion[] = PAPER_4_QUESTIONS.map((q, i) => ({
-  ...q,
-  number: i + 1,
-  name: q.title.replace(/^Q\d+\.\s*/, ''),
-  marks: q.parts.reduce((sum, part) => sum + part.marks, 0),
-}));
+const numbered = (questions: StructuredQuestion[]): NumberedQuestion[] =>
+  questions.map((q, i) => ({
+    ...q,
+    number: i + 1,
+    name: q.title.replace(/^Q\d+\.\s*/, ''),
+    marks: q.parts.reduce((sum, part) => sum + part.marks, 0),
+  }));
 
-const TOTAL_MARKS = QUESTIONS.reduce((sum, q) => sum + q.marks, 0);
-
-const TOPICS = [
-  { value: ALL, label: `All topics (${QUESTIONS.length})` },
-  ...Array.from(new Set(QUESTIONS.map((q) => q.topic))).map((topic) => ({
+const topicOptions = (questions: NumberedQuestion[]) => [
+  { value: ALL, label: `All topics (${questions.length})` },
+  ...Array.from(new Set(questions.map((q) => q.topic))).map((topic) => ({
     value: topic,
-    label: `${topic} (${QUESTIONS.filter((q) => q.topic === topic).length})`,
+    label: `${topic} (${questions.filter((q) => q.topic === topic).length})`,
   })),
 ];
 
-const partKey = (question: Paper4Question, part: QuestionPart) => `${question.id}_${part.partId}`;
+const partKey = (question: StructuredQuestion, part: QuestionPart) => `${question.id}_${part.partId}`;
 
 /** "5.03e3" in the data reads as 5.03 × 10³. */
 const standardForm = (value: string) =>
@@ -223,8 +222,18 @@ const Part: React.FC<{
   );
 };
 
-export const StructuredPaper4Simulator: React.FC = () => {
-  const [selectedId, setSelectedId] = useState(QUESTIONS[0].id);
+/** The structured questions of Paper 2 or Paper 4. Pass a constant list: it is numbered once per list. */
+export const StructuredQuestions: React.FC<{
+  title: string;
+  questions: StructuredQuestion[];
+  /** A question number and a word that both find something, to suggest what to search for. */
+  searchExample: { number: string; word: string };
+}> = ({ title, questions: source, searchExample }) => {
+  const allQuestions = useMemo(() => numbered(source), [source]);
+  const topics = useMemo(() => topicOptions(allQuestions), [allQuestions]);
+  const totalMarks = allQuestions.reduce((sum, q) => sum + q.marks, 0);
+
+  const [selectedId, setSelectedId] = useState(allQuestions[0].id);
   const [topic, setTopic] = useState(ALL);
   const [search, setSearch] = useState('');
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -237,12 +246,12 @@ export const StructuredPaper4Simulator: React.FC = () => {
 
   const questions = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return QUESTIONS.filter(
+    return allQuestions.filter(
       (q) =>
         (topic === ALL || q.topic === topic) &&
         [q.name, q.topic, q.context, `q${q.number}`].some((text) => text.toLowerCase().includes(query))
     );
-  }, [topic, search]);
+  }, [allQuestions, topic, search]);
 
   // A filter can hide the selected question. Show the first match, and return to the selection when it is cleared.
   const position = Math.max(
@@ -277,7 +286,7 @@ export const StructuredPaper4Simulator: React.FC = () => {
     setSearch('');
   };
 
-  const evaluate = (question: Paper4Question, part: QuestionPart) => {
+  const evaluate = (question: StructuredQuestion, part: QuestionPart) => {
     const key = partKey(question, part);
     const result = smartEvaluateStructuredPart(answers[key] ?? '', part);
     setEvaluations((prev) => ({ ...prev, [key]: result }));
@@ -286,14 +295,14 @@ export const StructuredPaper4Simulator: React.FC = () => {
   };
 
   /** Marks earned on a question so far, or null if no part has been marked. */
-  const earnedOn = (question: Paper4Question) => {
+  const earnedOn = (question: StructuredQuestion) => {
     const given = question.parts.map((part) => marks[partKey(question, part)]).filter((m) => m !== undefined);
     return given.length > 0 ? given.reduce((sum, m) => sum + m, 0) : null;
   };
 
   let earned = 0;
   let attempted = 0;
-  for (const question of QUESTIONS) {
+  for (const question of allQuestions) {
     for (const part of question.parts) {
       const mark = marks[partKey(question, part)];
       if (mark === undefined) continue;
@@ -305,10 +314,10 @@ export const StructuredPaper4Simulator: React.FC = () => {
   return (
     <div>
       <PageHeader
-        title="Structured questions"
+        title={title}
         aside={
           <p className="text-pencil">
-            <strong className="text-lg font-semibold text-ink">{earned}</strong> of {attempted || TOTAL_MARKS} marks
+            <strong className="text-lg font-semibold text-ink">{earned}</strong> of {attempted || totalMarks} marks
             {attempted > 0 && ' attempted'}
           </p>
         }
@@ -321,12 +330,12 @@ export const StructuredPaper4Simulator: React.FC = () => {
       <div className="grid items-start gap-x-8 gap-y-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className="min-w-0 lg:sticky lg:top-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
-            <Select label="Topic" value={topic} onChange={setTopic} options={TOPICS} />
+            <Select label="Topic" value={topic} onChange={setTopic} options={topics} />
             <SearchField
               label="Search questions"
               value={search}
               onChange={setSearch}
-              placeholder="Q48, Millikan"
+              placeholder={`${searchExample.number}, ${searchExample.word}`}
             />
           </div>
 
@@ -390,7 +399,7 @@ export const StructuredPaper4Simulator: React.FC = () => {
             <h2 className="text-lg font-semibold">No questions match “{search.trim()}”</h2>
             <p className="mt-1 mb-4 text-pencil">
               {topic === ALL
-                ? 'Try a shorter word, or a question number such as Q48.'
+                ? `Try a shorter word, or a question number such as ${searchExample.number}.`
                 : `You are only searching ${topic}.`}
             </p>
             <Button onClick={clearFilters}>Clear search</Button>

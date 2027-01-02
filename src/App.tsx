@@ -5,8 +5,12 @@ const page = <K extends string>(load: () => Promise<Record<K, React.ComponentTyp
   lazy(() => load().then((m) => ({ default: m[name] })));
 
 const Overview = page(() => import('./components/Overview'), 'Overview');
+const MultipleChoice = page(() => import('./components/paper1/MultipleChoice'), 'MultipleChoice');
+const ASQuestions = page(() => import('./components/paper2/Paper2Questions'), 'Paper2Questions');
+const TableAndGraph = page(() => import('./components/paper3/TableAndGraphQ1'), 'TableAndGraphQ1');
+const Evaluation = page(() => import('./components/paper3/EvaluationQ2'), 'EvaluationQ2');
 const Definitions = page(() => import('./components/paper4/VerbatimDefinitionTrainer'), 'VerbatimDefinitionTrainer');
-const Questions = page(() => import('./components/paper4/StructuredPaper4Simulator'), 'StructuredPaper4Simulator');
+const Questions = page(() => import('./components/paper4/Paper4Questions'), 'Paper4Questions');
 const Planning = page(() => import('./components/paper5/PlanningMasteryQ1'), 'PlanningMasteryQ1');
 const Analysis = page(() => import('./components/paper5/AnalysisEvaluationQ2'), 'AnalysisEvaluationQ2');
 const Mistakes = page(() => import('./components/BlacklistExaminerReport'), 'BlacklistExaminerReport');
@@ -14,6 +18,15 @@ const Formulae = page(() => import('./components/vault/FormulaVault'), 'FormulaV
 const Simulations = lazy(() => import('./components/Simulations').then((m) => ({ default: m.Simulations })));
 
 const NAV = [
+  { heading: 'Paper 1', items: [{ id: 'multiple-choice', name: 'Multiple choice' }] },
+  { heading: 'Paper 2', items: [{ id: 'as-questions', name: 'Structured questions' }] },
+  {
+    heading: 'Paper 3',
+    items: [
+      { id: 'table-and-graph', name: 'Table and graph' },
+      { id: 'evaluation', name: 'Evaluation' },
+    ],
+  },
   {
     heading: 'Paper 4',
     items: [
@@ -38,7 +51,10 @@ const NAV = [
   },
 ];
 
-const TITLES = Object.fromEntries(NAV.flatMap((group) => group.items.map((item) => [item.id, item.name])));
+const TITLES = Object.fromEntries(NAV.flatMap((group) => group.items.map((item) => [
+      item.id,
+      group.heading.startsWith('Paper') ? `${group.heading}: ${item.name}` : item.name,
+    ])));
 
 /** The address after the hash is the page, e.g. #/simulations/orbit, so back, forward and bookmarks work. */
 function useRoute() {
@@ -92,7 +108,7 @@ export default function App() {
   const firstRender = useRef(true);
 
   useEffect(() => {
-    document.title = TITLES[section] ? `${TITLES[section]} | Axiom` : 'Axiom: A2 Physics practice for Cambridge 9702';
+    document.title = TITLES[section] ? `${TITLES[section]} | Axiom` : 'Axiom: Physics practice for Cambridge 9702';
     setMenuOpen(false);
     if (firstRender.current) {
       firstRender.current = false;
@@ -152,7 +168,15 @@ export default function App() {
         className="mx-auto w-full max-w-[72rem] min-w-0 px-4 pt-8 pb-20 outline-none sm:px-8 lg:px-12 lg:pt-12"
       >
         <Suspense fallback={<p className="py-16 text-pencil">Loading…</p>}>
-          {section === 'definitions' ? (
+          {section === 'multiple-choice' ? (
+            <MultipleChoice />
+          ) : section === 'as-questions' ? (
+            <ASQuestions />
+          ) : section === 'table-and-graph' ? (
+            <TableAndGraph />
+          ) : section === 'evaluation' ? (
+            <Evaluation />
+          ) : section === 'definitions' ? (
             <Definitions />
           ) : section === 'questions' ? (
             <Questions />
