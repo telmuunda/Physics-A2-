@@ -1,5 +1,7 @@
 import React from 'react';
 import { CIE_A2_DEFINITIONS } from '../data/cieDefinitions';
+import { PAPER_1_QUESTIONS } from '../data/paper1Questions';
+import { PAPER_2_QUESTIONS } from '../data/paper2StructuredQuestions';
 import { PAPER_4_QUESTIONS } from '../data/paper4StructuredQuestions';
 import { typeset } from '../utils/typeset';
 import { Marks, Sheet } from './ui';
@@ -7,6 +9,47 @@ import { Marks, Sheet } from './ui';
 const opening = PAPER_4_QUESTIONS[0];
 
 const SECTIONS = [
+  {
+    paper: 'Paper 1',
+    total: 40,
+    target: 32,
+    links: [
+      {
+        href: '#/multiple-choice',
+        name: 'Multiple choice',
+        about: `${PAPER_1_QUESTIONS.length} questions, as many as the real paper, with the working for each.`,
+      },
+    ],
+  },
+  {
+    paper: 'Paper 2',
+    total: 60,
+    target: 48,
+    links: [
+      {
+        href: '#/as-questions',
+        name: 'Structured questions',
+        about: `${PAPER_2_QUESTIONS.length} AS questions with mark schemes and model answers.`,
+      },
+    ],
+  },
+  {
+    paper: 'Paper 3',
+    total: 40,
+    target: 32,
+    links: [
+      {
+        href: '#/table-and-graph',
+        name: 'Table and graph',
+        about: 'Question 1. Complete a table, read a gradient and an intercept, and find two constants.',
+      },
+      {
+        href: '#/evaluation',
+        name: 'Evaluation',
+        about: 'Question 2. Uncertainty, testing a relationship, and the limitations and improvements that earn marks.',
+      },
+    ],
+  },
   {
     paper: 'Paper 4',
     total: 100,
@@ -65,7 +108,7 @@ export const Overview: React.FC = () => (
   <div className="space-y-12">
     <div>
       <h1 className="max-w-[24ch] text-[clamp(2rem,1.4rem+2.4vw,3rem)] leading-[1.08] font-semibold tracking-tight">
-        Practise Papers 4 and 5 the way they are marked
+        Practise Papers 1 to 5 the way they are marked
       </h1>
       <p className="mt-3 max-w-[60ch] text-lg text-pencil">
         For Cambridge International A Level Physics (9702). Answer a question, then see which marks you earned and

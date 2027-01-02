@@ -159,6 +159,26 @@ export function drawVector(
   }
 }
 
+/** Axis titles follow the exam convention: quantity in italics, unit upright. */
+export function drawAxisTitle(view: CanvasView, parts: [text: string, italic?: boolean][], x: number, y: number) {
+  const { ctx } = view;
+  const size = Math.max(17, 13 * view.k);
+  const font = (italic?: boolean) => `${italic ? 'italic ' : ''}${size}px "STIX Two Text Variable", Georgia, serif`;
+  const widths = parts.map(([text, italic]) => {
+    ctx.font = font(italic);
+    return ctx.measureText(text).width;
+  });
+  let at = x - widths.reduce((sum, w) => sum + w, 0) / 2;
+  ctx.fillStyle = INK.ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  parts.forEach(([text, italic], i) => {
+    ctx.font = font(italic);
+    ctx.fillText(text, at, y);
+    at += widths[i];
+  });
+}
+
 /** Becomes true once web fonts have loaded. Use it as an effect dependency for canvases drawn only once. */
 export function useFontsReady(): boolean {
   const [ready, setReady] = useState(false);
@@ -166,6 +186,22 @@ export function useFontsReady(): boolean {
     let live = true;
     const face = '"Atkinson Hyperlegible Next Variable"';
     Promise.all([document.fonts.load(`400 14px ${face}`), document.fonts.load(`600 14px ${face}`)])
+      .catch(() => undefined)
+      .then(() => live && setReady(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return ready;
+}
+
+/** The same for the serif face that drawAxisTitle uses. */
+export function useSerifReady(): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const face = '17px "STIX Two Text Variable"';
+    Promise.all([document.fonts.load(face), document.fonts.load(`italic ${face}`)])
       .catch(() => undefined)
       .then(() => live && setReady(true));
     return () => {

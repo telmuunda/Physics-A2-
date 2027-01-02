@@ -61,7 +61,10 @@ const CANONICAL_REPLACEMENTS: [RegExp, string][] = [
   [/\b(from infinity|from an infinite distance|from infinite separation|starting at infinity)\b/gi, 'from infinity'],
   [/\b(work done|work is done|energy required|energy needed|work that is done|energy transferred)\b/gi, 'work done'],
   [/\b(point mass|small test mass|isolated mass|test mass|small mass)\b/gi, 'point mass'],
-  [/\b(rate of change of|rate at which .+ changes|change in .+ per unit time|time rate of change of)\b/gi, 'rate of change of'],
+  // These two keep the quantity: "change in velocity per unit time" is "rate of change of velocity"
+  [/\brate at which (.+?) changes\b/gi, 'rate of change of $1'],
+  [/\bchange in (.+?) per unit time\b/gi, 'rate of change of $1'],
+  [/\b(rate of change of|time rate of change of)\b/gi, 'rate of change of'],
   [/\b(magnetic flux linkage|flux linkage|n\s*[×*]?\s*phi|n\s*phi)\b/gi, 'magnetic flux linkage'],
   [/\b(electromotive force|emf|e\.m\.f\.)\b/gi, 'emf'],
   [/\b(potential difference|pd|p\.d\.|voltage)\b/gi, 'potential difference'],
@@ -94,6 +97,7 @@ export function normalizePhysicsText(text: string): string {
     .toLowerCase()
     .replace(/['’]s\b/g, '') // remove possessives
     .replace(/[–—−]/g, '-')
+    .replace(/([a-z]{4,})\s*\/\s*(?=[a-z]{4,})/g, '$1 ') // stress/strain is two words
     .replace(/[,\.;:!?"'()\[\]{}]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

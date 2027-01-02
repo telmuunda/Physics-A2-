@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ANALYSIS_SCENARIOS } from '../../data/paper5Scenarios';
-import { CanvasView, drawGraphPaper, drawLabel, INK, prepareCanvas, useFontsReady } from '../../utils/canvas';
+import { drawAxisTitle, drawGraphPaper, drawLabel, INK, prepareCanvas, useFontsReady, useSerifReady } from '../../utils/canvas';
 import { typeset } from '../../utils/typeset';
 import { MathTex } from '../MathTex';
 import { Check, Marks, PageHeader, Sheet, SimCanvas } from '../ui';
@@ -48,26 +48,6 @@ const SQUARE = 50;
 const WIDE = { width: 800, height: 514, left: 72, top: 14, secondsPerSquare: 5 };
 const NARROW = { width: 430, height: 528, left: 66, top: 14, secondsPerSquare: 10 };
 
-/** Axis titles follow the exam convention: quantity in italics, unit upright. */
-function drawAxisTitle(view: CanvasView, parts: [text: string, italic?: boolean][], x: number, y: number) {
-  const { ctx } = view;
-  const size = Math.max(17, 13 * view.k);
-  const font = (italic?: boolean) => `${italic ? 'italic ' : ''}${size}px "STIX Two Text Variable", Georgia, serif`;
-  const widths = parts.map(([text, italic]) => {
-    ctx.font = font(italic);
-    return ctx.measureText(text).width;
-  });
-  let at = x - widths.reduce((sum, w) => sum + w, 0) / 2;
-  ctx.fillStyle = INK.ink;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  parts.forEach(([text, italic], i) => {
-    ctx.font = font(italic);
-    ctx.fillText(text, at, y);
-    at += widths[i];
-  });
-}
-
 const V = () => <var className="font-serif">V</var>;
 
 /** Left-aligned worked lines, scrolling on their own if a line is wider than the page. */
@@ -99,8 +79,8 @@ export const AnalysisEvaluationQ2: React.FC = () => {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [cssWidth, setCssWidth] = useState(0);
-  const [serifReady, setSerifReady] = useState(false);
   const fontsReady = useFontsReady();
+  const serifReady = useSerifReady();
   const layout = cssWidth > 0 && cssWidth < 520 ? NARROW : WIDE;
 
   useEffect(() => {
@@ -109,17 +89,6 @@ export const AnalysisEvaluationQ2: React.FC = () => {
     const observer = new ResizeObserver(() => setCssWidth(canvas.clientWidth));
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    let live = true;
-    const face = '17px "STIX Two Text Variable"';
-    Promise.all([document.fonts.load(face), document.fonts.load(`italic ${face}`)])
-      .catch(() => undefined)
-      .then(() => live && setSerifReady(true));
-    return () => {
-      live = false;
-    };
   }, []);
 
   useEffect(() => {
