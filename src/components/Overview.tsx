@@ -142,7 +142,7 @@ export const Overview: React.FC = () => (
           </ol>
           <a
             href="#/questions"
-            className="mt-6 inline-flex min-h-11 items-center rounded-md bg-pen px-5 font-sans text-base font-medium text-white transition-colors hover:bg-pen-deep"
+            className="mt-6 inline-flex min-h-11 items-center rounded-md bg-pen px-5 font-sans text-base font-medium text-paper transition-colors hover:bg-pen-deep"
           >
             Answer this question
           </a>

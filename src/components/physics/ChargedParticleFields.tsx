@@ -12,6 +12,7 @@ import {
   useFontsReady,
   type CanvasView,
 } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 
 const W = 800;
 const H = 450;
@@ -77,6 +78,7 @@ export const ChargedParticleFields: React.FC = () => {
   const trailRef = useRef<{ x: number; y: number }[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const orbitCentreRef = useRef({ x: 372, y: 380 });
+  const theme = useTheme();
   const fontsReady = useFontsReady();
 
   // Selected velocity for undeflected condition: v_select = E / B
@@ -327,7 +329,7 @@ export const ChargedParticleFields: React.FC = () => {
     if (mode === 'magnetic_circle') {
       drawLabel(view, `large square = ${50 / zoom} units`, 20, H - 28, { color: INK.pencil });
     }
-  }, [bField, chargeType, eField, fontsReady, mode, particleMass, pos, vectorScale, zoom]);
+  }, [bField, chargeType, eField, fontsReady, theme, mode, particleMass, pos, vectorScale, zoom]);
 
   const isSelector = mode === 'velocity_selector';
   const balanced = Math.abs(velocity - vSelected) < 2;

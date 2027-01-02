@@ -11,6 +11,7 @@ import {
   startsPlaying,
   useFontsReady,
 } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 
 const W = 800;
 const H = 450;
@@ -25,6 +26,7 @@ export const CircularMotionBanking: React.FC = () => {
   const [phi, setPhi] = useState<number>(0); // angle around the circle
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const theme = useTheme();
   const fontsReady = useFontsReady();
 
   // Speed that needs no friction: v = sqrt(r * g * tan(theta))
@@ -196,7 +198,7 @@ export const CircularMotionBanking: React.FC = () => {
       short ? body.y : body.y + 24 * bold,
       { color: INK.resultant, weight: 600, align: 'right' }
     );
-  }, [bankAngle, fontsReady, phi, theta, vectorScale]);
+  }, [bankAngle, fontsReady, theme, phi, theta, vectorScale]);
 
   return (
     <SimLayout

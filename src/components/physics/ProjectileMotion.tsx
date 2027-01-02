@@ -8,6 +8,7 @@ import {
   useFontsReady,
   useResizeCount,
 } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 import { MathTex } from '../MathTex';
 import { Button, Check, Choice, Note, PlayButton, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
 
@@ -77,6 +78,7 @@ export const ProjectileMotion: React.FC = () => {
   const [vectorScale, setVectorScale] = useState<number>(2.5);
   const [showTrail, setShowTrail] = useState<boolean>(true);
   const [simSpeed, setSimSpeed] = useState<number>(1); // 0.25x, 0.5x, 1x
+  const theme = useTheme();
   const resized = useResizeCount();
   const fontsReady = useFontsReady();
 
@@ -286,7 +288,7 @@ export const ProjectileMotion: React.FC = () => {
     ctx.fill();
   }, [
     currentPos,
-    fontsReady,
+    fontsReady, theme,
     height,
     totalFlightTime,
     v0x,

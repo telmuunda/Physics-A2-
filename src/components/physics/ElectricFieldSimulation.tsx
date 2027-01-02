@@ -11,6 +11,7 @@ import {
   startsPlaying,
   useFontsReady,
 } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 
 const W = 800;
 const H = 450;
@@ -60,6 +61,7 @@ export const ElectricFieldSimulation: React.FC = () => {
   const draggedChargeIdRef = useRef<string | null>(null);
   /** Where a press on empty space began. It adds a charge only if it ends there: a swipe scrolls the page. */
   const pressRef = useRef<{ x: number; y: number } | null>(null);
+  const theme = useTheme();
   const fontsReady = useFontsReady();
 
   const arrange = (layout: PointCharge[]) => {
@@ -317,7 +319,7 @@ export const ElectricFieldSimulation: React.FC = () => {
     if (charges.length === 0) {
       drawLabel(view, 'Tap here to place a charge', W / 2, H / 2, { color: INK.pencil, size: 15, align: 'center' });
     }
-  }, [charges, fontsReady, showField, testParticles, vectorScale]);
+  }, [charges, fontsReady, theme, showField, testParticles, vectorScale]);
 
   const positives = charges.filter((c) => c.q > 0).length;
   const negatives = charges.length - positives;

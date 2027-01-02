@@ -9,6 +9,7 @@ import {
   useResizeCount,
   useSerifReady,
 } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 import { MathTex } from '../MathTex';
 import { Button, Check, PageHeader, Sheet, SimCanvas } from '../ui';
 import { NumberAnswer, Stage, Verdict } from './parts';
@@ -33,6 +34,7 @@ const HEIGHT = 366;
 /** Empty axes until `plotted`, so that the points do not give away the values for the table. */
 const Graph: React.FC<{ plotted: boolean; showTriangle: boolean }> = ({ plotted, showTriangle }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const theme = useTheme();
   const fontsReady = useFontsReady();
   const serifReady = useSerifReady();
   const resizes = useResizeCount();
@@ -110,7 +112,7 @@ const Graph: React.FC<{ plotted: boolean; showTriangle: boolean }> = ({ plotted,
       ctx.lineTo(px + 4, py - 4);
       ctx.stroke();
     }
-  }, [fontsReady, serifReady, resizes, plotted, showTriangle]);
+  }, [fontsReady, theme, serifReady, resizes, plotted, showTriangle]);
 
   return (
     <SimCanvas
@@ -136,6 +138,7 @@ const advice = (verdict: 'figures' | 'rounding' | 'value', mA: string) => {
 };
 
 export const TableAndGraphQ1: React.FC = () => {
+  useTheme(); // the key beside the triangle option is drawn in INK
   const [entries, setEntries] = useState<string[]>(CURRENT_READINGS.map(() => ''));
   const [checked, setChecked] = useState(false);
   const [plotted, setPlotted] = useState(false);

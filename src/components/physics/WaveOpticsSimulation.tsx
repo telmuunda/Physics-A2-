@@ -8,6 +8,7 @@ import {
   prepareCanvas,
   useFontsReady, useResizeCount,
 } from '../../utils/canvas';
+import { currentTheme, useTheme } from '../../utils/theme';
 import { MathTex } from '../MathTex';
 import { Choice, Note, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
 
@@ -78,7 +79,8 @@ function drawDoubleSlit(
   const curveW = 104;
   const rgb = nmToRgb(p.wavelength);
   const light = `rgb(${rgb.join(', ')})`;
-  const lightOnPaper = `rgb(${rgb.map((c) => Math.round(c * 0.75)).join(', ')})`; // the same hue, dark enough to see on white
+  // The same hue, dark enough to see on white. On dark paper the light shows as it is.
+  const lightOnPaper = currentTheme() === 'dark' ? light : `rgb(${rgb.map((c) => Math.round(c * 0.75)).join(', ')})`;
 
   const slitGap = 40 + p.slitDistance * 60;
   const slits = [midY - slitGap / 2, midY + slitGap / 2];
@@ -121,6 +123,7 @@ function drawDoubleSlit(
   const mm = (bottom - top) / SCREEN_MM;
   const intensity = (y: number) =>
     intensityAt((y - midY) / mm, p.wavelength, p.slitDistance, p.screenDistance);
+  ctx.fillStyle = INK.unlit;
   ctx.fillRect(faceX, top, faceW, bottom - top);
   ctx.save();
   ctx.fillStyle = light;
@@ -179,14 +182,16 @@ function drawRefraction(
   const mid = { x: W / 2, y: H / 2 };
   const ray = 200;
 
-  // The denser the medium, the darker its tint
+  // The denser the medium, the stronger its tint
+  ctx.fillStyle = INK.pencil;
   for (const [n, y] of [
     [p.n1, 0],
     [p.n2, mid.y],
   ]) {
-    ctx.fillStyle = `rgba(80, 87, 93, ${0.16 * (n - 1)})`;
+    ctx.globalAlpha = 0.16 * (n - 1);
     ctx.fillRect(0, y, W, mid.y);
   }
+  ctx.globalAlpha = 1;
 
   ctx.strokeStyle = INK.ink;
   ctx.lineWidth = 2;
@@ -266,6 +271,7 @@ export const WaveOpticsSimulation: React.FC = () => {
   const [n1, setN1] = useState<number>(1.0); // Medium 1
   const [n2, setN2] = useState<number>(1.52); // Medium 2
 
+  const theme = useTheme();
   const resized = useResizeCount();
   const fontsReady = useFontsReady();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -299,7 +305,7 @@ export const WaveOpticsSimulation: React.FC = () => {
     n2,
     theta1Rad,
     theta2Rad,
-    fontsReady,
+    fontsReady, theme,
     resized,
   ]);
 

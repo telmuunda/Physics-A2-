@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, Moon, Sun, X } from 'lucide-react';
+import { toggleTheme, useTheme } from './utils/theme';
 
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })));
@@ -95,6 +96,23 @@ const NavList: React.FC<{ current: string }> = ({ current }) => (
   </div>
 );
 
+const ThemeButton: React.FC<{ className?: string }> = ({ className = '' }) => {
+  const dark = useTheme() === 'dark';
+  const Icon = dark ? Sun : Moon;
+  const label = dark ? 'Use light theme' : 'Use dark theme';
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={toggleTheme}
+      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:text-pen ${className}`}
+    >
+      <Icon aria-hidden="true" className="size-5" />
+    </button>
+  );
+};
+
 const Wordmark = () => (
   <a href="#/" className="inline-flex min-h-11 items-center gap-2 font-serif text-xl font-semibold tracking-tight">
     <span>Axiom</span> <span className="text-pencil">Physics</span>
@@ -134,16 +152,19 @@ export default function App() {
       <header className="border-b border-rule lg:hidden">
         <div className="flex items-center justify-between px-5 py-1.5">
           <Wordmark />
-          <button
-            type="button"
-            aria-expanded={menuOpen}
-            aria-controls="mobile-nav"
-            onClick={() => setMenuOpen((open) => !open)}
-            className="-mr-2 inline-flex min-h-11 items-center gap-2 px-2 font-medium"
-          >
-            {menuOpen ? <X aria-hidden="true" className="size-5" /> : <Menu aria-hidden="true" className="size-5" />}
-            {menuOpen ? 'Close' : 'Menu'}
-          </button>
+          <div className="flex items-center gap-1">
+            <ThemeButton />
+            <button
+              type="button"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-nav"
+              onClick={() => setMenuOpen((open) => !open)}
+              className="-mr-2 inline-flex min-h-11 items-center gap-2 px-2 font-medium"
+            >
+              {menuOpen ? <X aria-hidden="true" className="size-5" /> : <Menu aria-hidden="true" className="size-5" />}
+              {menuOpen ? 'Close' : 'Menu'}
+            </button>
+          </div>
         </div>
         {menuOpen && (
           <nav id="mobile-nav" aria-label="Main" className="border-t border-rule px-5 py-5">
@@ -154,7 +175,10 @@ export default function App() {
 
       <aside className="hidden border-r border-rule lg:block">
         <div className="sticky top-0 max-h-screen overflow-y-auto px-7 py-6">
-          <Wordmark />
+          <div className="-mr-4 flex items-center justify-between">
+            <Wordmark />
+            <ThemeButton />
+          </div>
           <nav aria-label="Main" className="mt-6">
             <NavList current={section} />
           </nav>
