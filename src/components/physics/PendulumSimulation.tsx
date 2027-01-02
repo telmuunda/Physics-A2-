@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { INK, drawGraphPaper, drawLabel, drawVector, prepareCanvas, startsPlaying, useResizeCount } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 import { MathTex } from '../MathTex';
 import { Button, Check, Note, PlayButton, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
 
@@ -21,6 +22,7 @@ export const PendulumSimulation: React.FC = () => {
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [vectorScale, setVectorScale] = useState<number>(2.5);
   const [showPhaseSpace, setShowPhaseSpace] = useState<boolean>(true);
+  const theme = useTheme();
   const resized = useResizeCount();
 
   // State of pendulum: theta (radians), omega (angular velocity rad/s)
@@ -219,7 +221,7 @@ export const PendulumSimulation: React.FC = () => {
     if (speedLength > 12) {
       label('v', speedTip.x + heading.x * gap, speedTip.y + heading.y * gap + 2 * k, INK.velocity, 10);
     }
-  }, [theta, omega, length, mass, gravity, resized, showPhaseSpace, showVectors, vectorScale]);
+  }, [theta, omega, length, mass, gravity, resized, theme, showPhaseSpace, showVectors, vectorScale]);
 
   // Phase Space Canvas render
   useEffect(() => {
@@ -270,7 +272,7 @@ export const PendulumSimulation: React.FC = () => {
     drawLabel(view, 'ω', mid - 14 * k, 11 * k, { align: 'center', weight: 600 });
     drawLabel(view, '90°', mid + 100, mid + 14 * k, { align: 'center', size: 11 });
     drawLabel(view, `${omegaMax.toFixed(1)} rad s⁻¹`, mid + 9, mid - 100, { size: 11 });
-  }, [theta, omega, gravity, length, resized, showPhaseSpace]);
+  }, [theta, omega, gravity, length, resized, theme, showPhaseSpace]);
 
   // Dragging the bob
   const followPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {

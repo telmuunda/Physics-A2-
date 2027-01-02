@@ -11,6 +11,7 @@ import {
   startsPlaying,
   useFontsReady,
 } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 
 const W = 800;
 const H = 450;
@@ -33,6 +34,7 @@ export const LenzInductionSimulation: React.FC = () => {
   const [rodVel, setRodVel] = useState<number>(0); // m/s
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const theme = useTheme();
   const fontsReady = useFontsReady();
 
   // Terminal velocity: F_pull = (B^2 L^2 v) / R  =>  v_term = (F_pull * R) / (B^2 L^2)
@@ -177,7 +179,7 @@ export const LenzInductionSimulation: React.FC = () => {
         labelOffset: { x: 8, y: 0 },
       });
     }
-  }, [brakingForce, fontsReady, pullForce, rodPos, rodVel, vectorScale]);
+  }, [brakingForce, fontsReady, theme, pullForce, rodPos, rodVel, vectorScale]);
 
   const difference = pullForce - brakingForce;
   const motion =

@@ -92,31 +92,31 @@ export const PLANNING_SCENARIOS: PlanningScenario[] = [
     constantsToDetermine: 'k and n',
     diagramDescription:
       'Stretched wire between vibration generator and pulley with slotted masses. Signal generator connected to vibration generator, wooden bridges defining length L.',
-    svgDiagram: `<svg viewBox="0 0 560 330" role="img" class="block w-full max-w-[36rem] text-[22px] sm:text-[17px]" fill="none" stroke="#1a1d21" stroke-width="2" stroke-linejoin="round">
+    svgDiagram: `<svg viewBox="0 0 560 330" role="img" class="block w-full max-w-[36rem] text-[22px] sm:text-[17px]" fill="none" stroke="var(--color-ink)" stroke-width="2" stroke-linejoin="round">
       <title>A horizontal wire runs from a vibration generator, over two wooden bridges a distance L apart, and over a pulley at the end of the bench to hanging slotted masses. A signal generator is connected to the vibration generator.</title>
       <!-- Bench -->
-      <rect x="8" y="230" width="454" height="12" fill="#e9edeb"/>
+      <rect x="8" y="230" width="454" height="12" fill="var(--color-shade)"/>
       <!-- Signal generator, wired to the vibration generator -->
-      <rect x="20" y="20" width="112" height="60" fill="#fff"/>
+      <rect x="20" y="20" width="112" height="60" fill="var(--color-paper)"/>
       <path d="M36 80V172M54 80V172" stroke-width="1.5"/>
-      <rect x="20" y="172" width="112" height="58" fill="#fff"/>
+      <rect x="20" y="172" width="112" height="58" fill="var(--color-paper)"/>
       <path d="M100 172V150" stroke-width="3"/>
       <!-- Bridges -->
-      <path d="M170 150L154 230H186ZM410 150L394 230H426Z" fill="#fff"/>
+      <path d="M170 150L154 230H186ZM410 150L394 230H426Z" fill="var(--color-paper)"/>
       <!-- Pulley, clamped to the bench -->
       <path d="M486 168L450 236" stroke-width="4"/>
-      <circle cx="486" cy="168" r="18" fill="#fff"/>
-      <circle cx="486" cy="168" r="2.5" fill="#1a1d21"/>
+      <circle cx="486" cy="168" r="18" fill="var(--color-paper)"/>
+      <circle cx="486" cy="168" r="2.5" fill="var(--color-ink)"/>
       <!-- Wire: level from generator to pulley, then down to the masses -->
       <path d="M100 150H486A18 18 0 0 1 504 168V262"/>
-      <path d="M482 262H526V274H482ZM482 274H526V286H482ZM482 286H526V298H482Z" fill="#e9edeb"/>
+      <path d="M482 262H526V274H482ZM482 274H526V286H482ZM482 286H526V298H482Z" fill="var(--color-shade)"/>
       <!-- Length L between the bridges -->
       <g stroke-width="1.25">
         <path d="M170 144V100M410 144V100M174 108H406"/>
-        <path d="M170 108l11-4.5v9zM410 108l-11-4.5v9z" fill="#1a1d21" stroke="none"/>
-        <path d="M486 104V144M211 199H180M369 199H400" stroke="#50575d"/>
+        <path d="M170 108l11-4.5v9zM410 108l-11-4.5v9z" fill="var(--color-ink)" stroke="none"/>
+        <path d="M486 104V144M211 199H180M369 199H400" stroke="var(--color-pencil)"/>
       </g>
-      <g fill="#1a1d21" stroke="none" text-anchor="middle">
+      <g fill="var(--color-ink)" stroke="none" text-anchor="middle">
         <text x="76" y="45">signal</text><text x="76" y="68">generator</text>
         <text x="76" y="196">vibration</text><text x="76" y="219">generator</text>
         <text x="290" y="96">L (metre rule)</text>
@@ -220,29 +220,29 @@ export const PLANNING_SCENARIOS: PlanningScenario[] = [
     constantsToDetermine: 'c and n',
     diagramDescription:
       'Solenoid connected to DC power supply, ammeter, and rheostat. Calibrated Hall probe clamped inside centre of solenoid connected to millivoltmeter.',
-    svgDiagram: `<svg viewBox="0 0 560 384" role="img" class="block w-full max-w-[36rem] text-[22px] sm:text-[17px]" fill="none" stroke="#1a1d21" stroke-width="2" stroke-linejoin="round">
+    svgDiagram: `<svg viewBox="0 0 560 384" role="img" class="block w-full max-w-[36rem] text-[22px] sm:text-[17px]" fill="none" stroke="var(--color-ink)" stroke-width="2" stroke-linejoin="round">
       <title>A solenoid in series with a d.c. supply, an ammeter and a rheostat. A Hall probe lies on the axis with its tip at the centre of the solenoid, connected to a millivoltmeter.</title>
       <!-- Axis and back of the coil -->
-      <path d="M150 130H440" stroke="#50575d" stroke-width="1" stroke-dasharray="12 4 2 4"/>
+      <path d="M150 130H440" stroke="var(--color-pencil)" stroke-width="1" stroke-dasharray="12 4 2 4"/>
       <path d="M180 88a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84m10-84a12 42 0 0 1 10 84" stroke="#a9b1ad"/>
       <!-- Hall probe on the axis, tip at the centre -->
-      <rect x="280" y="125" width="162" height="10" fill="#fff" stroke-width="1.5"/>
-      <rect x="274" y="123" width="12" height="14" fill="#1a1d21"/>
+      <rect x="280" y="125" width="162" height="10" fill="var(--color-paper)" stroke-width="1.5"/>
+      <rect x="274" y="123" width="12" height="14" fill="var(--color-ink)"/>
       <path d="M442 127H498V88M442 133H512V88" stroke-width="1.5"/>
-      <circle cx="505" cy="66" r="24" fill="#fff"/>
+      <circle cx="505" cy="66" r="24" fill="var(--color-paper)"/>
       <!-- Front of the coil -->
       <path d="M170 172a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84m10 84a12 42 0 0 1 10-84"/>
       <!-- Series circuit -->
       <path d="M170 172V210H50V320H112M146 320H260M300 320H390M450 320H510V210H390V172"/>
       <path d="M112 302V338M136 302V338M122 320H136"/>
       <path d="M122 311V329M146 311V329" stroke-width="5"/>
-      <circle cx="280" cy="320" r="20" fill="#fff"/>
-      <rect x="390" y="309" width="60" height="22" fill="#fff"/>
+      <circle cx="280" cy="320" r="20" fill="var(--color-paper)"/>
+      <rect x="390" y="309" width="60" height="22" fill="var(--color-paper)"/>
       <path d="M396 344L440 299" stroke-width="1.5"/>
-      <path d="M447 292l-5 13-8-8z" fill="#1a1d21" stroke="none"/>
+      <path d="M447 292l-5 13-8-8z" fill="var(--color-ink)" stroke="none"/>
       <!-- Leader lines -->
-      <path d="M252 46L278 121M128 124L158 128" stroke="#50575d" stroke-width="1.25"/>
-      <g fill="#1a1d21" stroke="none" text-anchor="middle">
+      <path d="M252 46L278 121M128 124L158 128" stroke="var(--color-pencil)" stroke-width="1.25"/>
+      <g fill="var(--color-ink)" stroke="none" text-anchor="middle">
         <text x="236" y="38">Hall probe on axis</text>
         <text x="82" y="130">solenoid</text>
         <text x="552" y="32" text-anchor="end">millivoltmeter</text>

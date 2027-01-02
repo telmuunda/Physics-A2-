@@ -2,6 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Set the theme before the first paint. src/utils/theme.ts takes over from here.
+      (function () {
+        var saved = null;
+        try {
+          saved = localStorage.getItem('axiom-theme');
+        } catch (e) {}
+        var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Axiom: Physics practice for Cambridge 9702</title>
     <meta name="description" content="Practise Cambridge A Level Physics (9702) Papers 1 to 5: multiple choice, structured questions, practical skills, definitions, planning, data analysis and simulations." />

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { INK, drawGraphPaper, drawLabel, drawVector, prepareCanvas, startsPlaying, useResizeCount } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 import { MathTex } from '../MathTex';
 import { Button, Check, Note, PlayButton, Readouts, SimCanvas, SimLayout, Slider } from '../ui';
 
@@ -36,6 +37,7 @@ export const OrbitalGravitation: React.FC = () => {
   const [vectorScale, setVectorScale] = useState<number>(2.5);
   const [isPlaying, setIsPlaying] = useState<boolean>(startsPlaying);
   const [showKeplerArea, setShowKeplerArea] = useState<boolean>(true);
+  const theme = useTheme();
   const resized = useResizeCount();
 
   // Position and velocity of satellite: relative to center (0, 0)
@@ -152,7 +154,8 @@ export const OrbitalGravitation: React.FC = () => {
     ctx.setLineDash([]);
 
     if (showKeplerArea && trailRef.current.length > 30) {
-      ctx.fillStyle = 'rgba(29, 60, 158, 0.16)';
+      ctx.fillStyle = INK.velocity;
+      ctx.globalAlpha = 0.16;
       ctx.beginPath();
       ctx.moveTo(centre.x, centre.y);
       trailRef.current.slice(-30).forEach((pt) => {
@@ -161,6 +164,7 @@ export const OrbitalGravitation: React.FC = () => {
       });
       ctx.closePath();
       ctx.fill();
+      ctx.globalAlpha = 1;
     }
 
     if (trailRef.current.length > 1) {
@@ -233,7 +237,7 @@ export const OrbitalGravitation: React.FC = () => {
     const vLabel = inside({ x: speedTip.x + forward.x * gap, y: speedTip.y + forward.y * gap });
     if (forceLength > 12) drawLabel(view, 'F', fLabel.x, fLabel.y, { color: INK.weight, weight: 600, align: 'center' });
     drawLabel(view, 'v', vLabel.x, vLabel.y, { color: INK.velocity, weight: 600, align: 'center' });
-  }, [centralMass, initRadius, resized, sat, showKeplerArea, vectorScale]);
+  }, [centralMass, initRadius, resized, theme, sat, showKeplerArea, vectorScale]);
 
   // Current physics values
   const currentR = Math.hypot(sat.x, sat.y);

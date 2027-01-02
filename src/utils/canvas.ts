@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
+import { currentTheme, onThemeChange } from './theme';
 
-/** Canvas colours, matching the tokens in index.css. The same quantity keeps the same colour in every simulation. */
-export const INK = {
+const LIGHT = {
   paper: '#ffffff',
   ink: '#1a1d21',
   pencil: '#50575d',
@@ -9,6 +9,8 @@ export const INK = {
   shade: '#e9edeb',
   graph: '#cfe5d8',
   graphMajor: '#9cc9b0',
+  /** A surface with no light falling on it, such as the screen behind a double slit. Dark in both themes. */
+  unlit: '#1a1d21',
   /** Velocity and the path a body traces. */
   velocity: '#1d3c9e',
   /** Weight, gravitational force, any applied pull. */
@@ -21,7 +23,32 @@ export const INK = {
   contact: '#6a2c8c',
   positive: '#b3261e',
   negative: '#1d3c9e',
-} as const;
+};
+
+const DARK: typeof LIGHT = {
+  paper: '#1a1a1d',
+  ink: '#eceae4',
+  pencil: '#aeaca7',
+  rule: '#37373d',
+  shade: '#303036',
+  graph: '#2a2f46',
+  graphMajor: '#4a5479',
+  unlit: '#000000',
+  velocity: '#8fb2ff',
+  weight: '#f2b661',
+  resultant: '#6fd3a0',
+  opposing: '#ff8f82',
+  contact: '#d3a4f5',
+  positive: '#ff8f82',
+  negative: '#8fb2ff',
+};
+
+/**
+ * Canvas colours, matching the tokens in index.css. The same quantity keeps the same colour in every simulation.
+ * The values change with the theme, so read them while drawing and redraw when useTheme() changes.
+ */
+export const INK = { ...(currentTheme() === 'dark' ? DARK : LIGHT) };
+onThemeChange(() => Object.assign(INK, currentTheme() === 'dark' ? DARK : LIGHT));
 
 export interface CanvasView {
   ctx: CanvasRenderingContext2D;
@@ -99,8 +126,11 @@ export function drawLabel(
   const px = Math.max(size, 11 * view.k);
   const width = ctx.measureText(text).width;
   const left = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * 0.88;
+  ctx.fillStyle = INK.paper;
   ctx.fillRect(left - 3, y - px * 0.65, width + 6, px * 1.3);
+  ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
   ctx.fillText(text, x, y);
   ctx.restore();

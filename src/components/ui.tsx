@@ -61,7 +61,7 @@ export const Button: React.FC<ButtonProps> = ({
     type={type}
     className={cx(
       'inline-flex min-h-11 items-center justify-center gap-2 rounded-md text-base font-medium transition-colors disabled:opacity-45',
-      variant === 'primary' && 'bg-pen px-5 text-white hover:not-disabled:bg-pen-deep',
+      variant === 'primary' && 'bg-pen px-5 text-paper hover:not-disabled:bg-pen-deep',
       variant === 'secondary' &&
         'border border-edge bg-paper px-4 text-ink hover:not-disabled:border-pen hover:not-disabled:text-pen',
       variant === 'quiet' && 'px-1 text-pen underline decoration-1 underline-offset-4 hover:decoration-2',
@@ -101,7 +101,7 @@ export function Choice<T extends string | number>({
             className={cx(
               'min-h-11 rounded-md border px-3.5 text-sm font-medium transition-colors',
               option.value === value
-                ? 'border-ink bg-ink text-white'
+                ? 'border-ink bg-ink text-paper'
                 : 'border-edge bg-paper text-ink hover:border-pen hover:text-pen'
             )}
           >

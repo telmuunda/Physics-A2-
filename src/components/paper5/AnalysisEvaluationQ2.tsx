@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ANALYSIS_SCENARIOS } from '../../data/paper5Scenarios';
 import { drawAxisTitle, drawGraphPaper, drawLabel, INK, prepareCanvas, useFontsReady, useSerifReady } from '../../utils/canvas';
+import { useTheme } from '../../utils/theme';
 import { typeset } from '../../utils/typeset';
 import { MathTex } from '../MathTex';
 import { Check, Marks, PageHeader, Sheet, SimCanvas } from '../ui';
@@ -79,6 +80,7 @@ export const AnalysisEvaluationQ2: React.FC = () => {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [cssWidth, setCssWidth] = useState(0);
+  const theme = useTheme();
   const fontsReady = useFontsReady();
   const serifReady = useSerifReady();
   const layout = cssWidth > 0 && cssWidth < 520 ? NARROW : WIDE;
@@ -213,7 +215,7 @@ export const AnalysisEvaluationQ2: React.FC = () => {
       }
       ctx.stroke();
     }
-  }, [layout, cssWidth, fontsReady, serifReady, showBestFit, showWorstFit, showErrorBars, showTriangle]);
+  }, [layout, cssWidth, fontsReady, theme, serifReady, showBestFit, showWorstFit, showErrorBars, showTriangle]);
 
   return (
     <div>
